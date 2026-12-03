@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   Plus,
@@ -15,6 +15,7 @@ import { download } from "@/lib/local/store";
 import { Empty, ErrorMessage } from "./ui";
 import type {
   ExcalidrawInitialDataState,
+  ExcalidrawProps,
 } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 if (typeof window !== "undefined")
@@ -34,6 +35,14 @@ const storage: BoardStorage = {
   writeScene: (id, scene) => writeLocal("boards", id, scene),
   deleteScene: id => deleteLocal("boards", id),
 };
+const BOARD_UI_OPTIONS = {
+  canvasActions: {
+    loadScene: true,
+    saveToActiveFile: false,
+    export: { saveFileToDisk: true },
+    toggleTheme: true,
+  },
+} satisfies NonNullable<ExcalidrawProps["UIOptions"]>;
 const readIndex = () => readBoardIndex(storage);
 const writeIndex = (rows: BoardMeta[]) => writeBoardIndex(storage, rows);
 export function BoardEditor({
@@ -80,10 +89,22 @@ export function BoardEditor({
       active = false;
     };
   }, [board.id]);
-  const save = (scene: BoardScene) => {
+  const onSceneChange = useCallback<NonNullable<ExcalidrawProps["onChange"]>>((elements, appState, files) => {
+    if (!ready.current) return;
+    const scene = {
+      elements,
+      appState: {
+        viewBackgroundColor: appState.viewBackgroundColor,
+        scrollX: appState.scrollX,
+        scrollY: appState.scrollY,
+        zoom: appState.zoom,
+        theme: appState.theme,
+      },
+      files,
+    };
     latest.current = scene;
     queue.current?.push(scene);
-  };
+  }, []);
   useEffect(() => {
     const protect = (event: BeforeUnloadEvent) => {
       if (!queue.current?.dirty && !titleDirty.current) return;
@@ -179,25 +200,9 @@ export function BoardEditor({
         {initial && (
           <Excalidraw
             initialData={initial}
-            onChange={(elements, appState, files) => {
-              if (!ready.current) return;
-              const state = {
-                viewBackgroundColor: appState.viewBackgroundColor,
-                scrollX: appState.scrollX,
-                scrollY: appState.scrollY,
-                zoom: appState.zoom,
-                theme: appState.theme,
-              };
-              save({ elements, appState: state, files });
-            }}
-            UIOptions={{
-              canvasActions: {
-                loadScene: true,
-                saveToActiveFile: false,
-                export: { saveFileToDisk: true },
-                toggleTheme: true,
-              },
-            }}
+            langCode="es-ES"
+            onChange={onSceneChange}
+            UIOptions={BOARD_UI_OPTIONS}
           />
         )}
       </div>

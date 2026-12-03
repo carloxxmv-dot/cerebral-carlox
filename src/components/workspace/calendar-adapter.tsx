@@ -14,27 +14,6 @@ export const businessColor = (id: string) =>
 export const madridDay = (d: string | Date) =>
   typeof d === "string" ? d.slice(0, 10) : dateKey(d);
 export const madridHour = (d: string) => Number(d.slice(11, 13));
-export const madridParts = (d: Date) => {
-  const w = getWorkspace(),
-    zone =
-      w.brands.find((b) => b.id === w.selectedBrandId)?.timezone ??
-      Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(d);
-  const p = (key: string) => parts.find((x) => x.type === key)?.value ?? "00";
-  return {
-    date: `${p("year")}-${p("month")}-${p("day")}`,
-    minutes: Number(p("hour")) * 60 + Number(p("minute")),
-  };
-};
-export const today = () => madridParts(new Date()).date;
 export const weekdayIndex = (d: string) =>
   (new Date(`${d}T12:00:00`).getDay() + 6) % 7;
 export const fmtTime = (s: string) => s.slice(11, 16);

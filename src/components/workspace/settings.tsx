@@ -7,6 +7,7 @@ import {
   parseWorkspace,
   removeDemo,
   uid,
+  validTimezone,
   type Brand,
 } from "@/lib/local/model";
 import {
@@ -252,7 +253,10 @@ export default function SettingsPage() {
               e.preventDefault();
               try {
                 if (!brand.name.trim()) throw new Error("Escribe un nombre.");
-                new Intl.DateTimeFormat("es", { timeZone: brand.timezone });
+                if (!validTimezone(brand.timezone))
+                  throw new Error(
+                    "Escribe una zona horaria válida, por ejemplo Europe/Madrid.",
+                  );
                 updateWorkspace((d) => ({
                   ...d,
                   brands: [

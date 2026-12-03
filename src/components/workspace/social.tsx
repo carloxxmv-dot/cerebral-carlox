@@ -27,6 +27,7 @@ import {
 } from "@/lib/local/model";
 import { download, updateWorkspace, useWorkspace } from "@/lib/local/store";
 import { readLocal, saveMedia, type LocalMedia } from "@/lib/local/media";
+import { useBrandClock } from "./use-brand-clock";
 import { WeekView } from "./calendar-week";
 import { calendarEntry } from "./calendar-adapter";
 import { BatchComposer } from "./batch";
@@ -357,7 +358,7 @@ export default function SocialPage({
   view: "calendar" | "posts" | "feed";
 }) {
   const w = useWorkspace(),
-    [date, setDate] = useState(() => new Date()),
+    [date, setDate] = useState<Date | null>(null),
     [mode, setMode] = useState<"month" | "week" | "list">("month"),
     [editing, setEditing] = useState<Post | null>(null),
     [creating, setCreating] = useState(false),
@@ -367,6 +368,20 @@ export default function SocialPage({
     [network, setNetwork] = useState("all"),
     [status, setStatus] = useState("all"),
     [error, setError] = useState("");
+  const clock = useBrandClock(
+    w.brands.find((b) => b.id === w.selectedBrandId)?.timezone,
+  );
+  const currentDay = clock?.date;
+  useEffect(() => {
+    if (currentDay)
+      setDate((previous) => previous ?? new Date(`${currentDay}T12:00:00`));
+  }, [currentDay]);
+  if (!date)
+    return (
+      <p className="cc-muted" role="status">
+        Cargando calendario local…
+      </p>
+    );
   const posts = w.posts.filter(
     (p) =>
       (!w.selectedBrandId || p.brandId === w.selectedBrandId) &&
@@ -437,9 +452,11 @@ export default function SocialPage({
   };
   const changeDate = (amount: number) =>
     setDate((d) =>
-      mode === "week"
-        ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + amount * 7)
-        : new Date(d.getFullYear(), d.getMonth() + amount, 1),
+      !d
+        ? d
+        : mode === "week"
+          ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + amount * 7)
+          : new Date(d.getFullYear(), d.getMonth() + amount, 1),
     );
   const days = calendarDays(date, mode === "week" ? "week" : "month");
   const table = (
@@ -609,7 +626,11 @@ export default function SocialPage({
               >
                 <ChevronRight size={18} />
               </Button>
-              <Button onClick={() => setDate(new Date())}>Hoy</Button>
+              <Button
+                onClick={() => setDate(new Date(`${currentDay}T12:00:00`))}
+              >
+                Hoy
+              </Button>
             </div>
             <div className="cc-tabs" aria-label="Vista de calendario">
               {(["month", "week", "list"] as const).map((m, i) => (
@@ -650,7 +671,7 @@ export default function SocialPage({
                   return (
                     <div
                       key={key}
-                      className={`cc-day ${d.getMonth() !== date.getMonth() ? "outside" : ""} ${key === dateKey(new Date()) ? "today" : ""}`}
+                      className={`cc-day ${d.getMonth() !== date.getMonth() ? "outside" : ""} ${key === currentDay ? "today" : ""}`}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => {
                         e.preventDefault();

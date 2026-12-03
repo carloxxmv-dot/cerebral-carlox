@@ -58,3 +58,34 @@ test('failed scene save remains dirty and can be retried without losing the late
   queue.push(empty); await assert.rejects(queue.flush()); assert.equal(queue.dirty,true);
   fail=false;queue.push(empty);await queue.flush();assert.equal(queue.dirty,false);assert.equal(saved,empty);
 });
+
+test('unchanged Excalidraw callbacks cannot restart saving while pending or after confirmation', async () => {
+  let release: (() => void) | undefined;
+  let writes = 0;
+  const states: boolean[] = [];
+  const queue = createSceneSaveQueue(() => { writes++; return new Promise<void>(resolve => { release = resolve; }); }, saved => states.push(saved));
+  queue.push(empty);
+  queue.push(structuredClone(empty));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(writes, 1);
+  assert.deepEqual(states, [false]);
+  release!();
+  await queue.flush();
+  for (let i = 0; i < 10; i++) queue.push(structuredClone(empty));
+  await queue.flush();
+  assert.equal(writes, 1);
+  assert.equal(queue.dirty, false);
+  assert.deepEqual(states, [false, true]);
+});
+
+test('deduplication still persists real viewport, element and file changes', async () => {
+  const written: BoardScene[] = [];
+  const queue = createSceneSaveQueue(async scene => { written.push(scene); }, () => undefined);
+  const rectangle = { id: 'rect', type: 'rectangle', x: 1, y: 1, width: 10, height: 20 };
+  const drawn = parseBoardScene({ ...empty, elements: [rectangle] });
+  const moved = parseBoardScene({ ...empty, elements: [{ ...rectangle, x: 2 }] });
+  const panned = { ...moved, appState: { scrollX: 20 } };
+  const withFile = parseBoardScene({ ...panned, files: { image: { id: 'image', dataURL: 'data:image/png;base64,AAAA', mimeType: 'image/png' } } });
+  for (const scene of [empty, drawn, moved, panned, withFile]) { queue.push(scene); await queue.flush(); }
+  assert.deepEqual(written, [empty, drawn, moved, panned, withFile]);
+});

@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspace } from "@/lib/local/store";
+import { useBrandClock } from "./use-brand-clock";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -12,7 +14,6 @@ import {
 } from "@/components/bc";
 import {
   businessColor,
-  madridParts,
   FORMAT_LABEL,
   STATUS_META,
   type BestTimes,
@@ -23,7 +24,6 @@ import {
   fmtTime,
   madridDay,
   madridHour,
-  today,
   weekdayIndex,
 } from "./calendar-adapter";
 import {
@@ -284,22 +284,16 @@ export function WeekView({
     () => new Set((best?.top ?? []).map((t) => `${t.day}|${t.hour}`)),
     [best],
   );
-  const [now, setNow] = useState(() => madridParts(new Date()));
+  const workspace = useWorkspace();
+  const clock = useBrandClock(
+    workspace.brands.find((b) => b.id === workspace.selectedBrandId)?.timezone,
+  );
+  const now = clock ?? { date: "", minutes: 0 };
   const [rowHeight, setRowHeight] = useState(64);
   const showNow = days.includes(now.date);
   const nowHour = Math.floor(now.minutes / 60);
   const nowTop = `${((now.minutes % 60) / 60) * 100}%`;
   const covered = showNow ? coveredHourLabels(now.minutes, rowHeight) : [];
-
-  useEffect(() => {
-    const update = () => setNow(madridParts(new Date()));
-    const timer = window.setInterval(update, 30000);
-    window.addEventListener("focus", update);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", update);
-    };
-  }, []);
 
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -328,7 +322,8 @@ export function WeekView({
     const target = `${days[0]}|${focusNow}`;
     align.current = () => {
       const box = scroller.current;
-      if (!box || !box.clientHeight || aligned.current === target) return;
+      if (!clock || !box || !box.clientHeight || aligned.current === target)
+        return;
       let mark: HTMLElement | null;
       if (showNow) mark = line.current;
       else {

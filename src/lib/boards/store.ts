@@ -86,14 +86,20 @@ export function createSceneSaveQueue(write: (scene: BoardScene) => Promise<void>
   let revision = 0;
   let committed = 0;
   let tail = Promise.resolve();
+  let lastSnapshot = '';
+  let failed = false;
   return {
     push(scene: BoardScene) {
+      const serialized = JSON.stringify(scene);
+      if (serialized === lastSnapshot && !failed) return;
+      lastSnapshot = serialized;
+      failed = false;
       const own = ++revision;
       onState(false, '');
       tail = tail.catch(() => undefined).then(() => write(scene)).then(() => {
         committed = own;
         if (own === revision) onState(true, '');
-      }).catch(error => { if (own === revision) onState(false, error instanceof Error ? error.message : 'No se pudo guardar la pizarra.'); throw error; });
+      }).catch(error => { if (own === revision) { failed = true; onState(false, error instanceof Error ? error.message : 'No se pudo guardar la pizarra.'); } throw error; });
       void tail.catch(() => undefined);
     },
     async flush() { let current; do { current = tail; await current; } while (tail !== current); },

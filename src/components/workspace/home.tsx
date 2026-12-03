@@ -5,14 +5,17 @@ import { Plus, ArrowUpRight } from "lucide-react";
 import { Button, PageHeader } from "@/components/bc";
 import { useWorkspace } from "@/lib/local/store";
 import { type Post } from "@/lib/local/model";
-import { today } from "./calendar-adapter";
+import { useBrandClock } from "./use-brand-clock";
 import { EmptyRoom } from "./room";
 import { PostComposer, STATUS } from "./social";
 export default function HomePage() {
   const w = useWorkspace(),
     [newPost, setNewPost] = useState(false),
     [editing, setEditing] = useState<Post | null>(null);
-  const currentDay = today();
+  const clock = useBrandClock(
+    w.brands.find((b) => b.id === w.selectedBrandId)?.timezone,
+  );
+  const currentDay = clock?.date ?? "";
   const posts = w.posts.filter(
     (p) =>
       (!w.selectedBrandId || p.brandId === w.selectedBrandId) &&
@@ -62,11 +65,13 @@ export default function HomePage() {
             <span className="cc-badge">{posts.length}</span>
           </div>
           <p className="cc-muted text-sm mt-2">
-            {new Date(`${currentDay}T12:00:00`).toLocaleDateString("es", {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
-            })}
+            {currentDay
+              ? new Date(`${currentDay}T12:00:00`).toLocaleDateString("es", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                })
+              : "—"}
           </p>
           {posts.length ? (
             posts.map((p) => (
