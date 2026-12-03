@@ -6,7 +6,7 @@ Estado: candidato local preparado; la revisión independiente de Dexter, su acta
 
 - `npm run typecheck`: sin errores.
 - `npm run lint`: sin errores ni advertencias de código. Next avisa de la futura retirada de `next lint`; no afecta al resultado actual.
-- `npm test`: pruebas de contratos, corrupción y cuota de almacenamiento, sanitización de documentos HTML y validación estricta de JSON/atributos, importación PDF, lotes, notas YouTube y ciclo de captura. 46 pruebas superadas, cero fallos en la ronda conjunta posterior a QA1 del 3 de diciembre de 2026.
+- `npm test`: pruebas de contratos, corrupción y cuota de almacenamiento, sanitización de documentos HTML y validación estricta de JSON/atributos, importación PDF, lotes, notas YouTube y ciclo de captura. 47 pruebas superadas, cero fallos en la ronda conjunta posterior a QA1 del 3 de diciembre de 2026.
 - `npm run audit:source`: sin coincidencias privadas conocidas en fuente. Es una búsqueda acotada; la revisión del contenido y allowlist también es necesaria.
 - `npm audit --omit=dev`: cero vulnerabilidades detectadas.
 - `npm run build`: compilación de producción correcta con generación de assets locales de PDF.js y Excalidraw.
@@ -34,3 +34,5 @@ Los `catch` sin notificación que quedan corresponden a captura de puntero opcio
 El reloj de Home y del calendario se activa después de la hidratación del navegador y recibe la zona desde el snapshot de React; no consulta almacenamiento durante el render del servidor. Una prueba verifica que un mismo instante es 3 de diciembre en Madrid y 4 de diciembre en Kiritimati. Ajustes presenta el error de zona inválida en español.
 
 Pizarras usa interfaz en español y no reinicia el estado de guardado por callbacks sin cambios de Excalidraw. Las pruebas verifican tanto la deduplicación durante/después de guardar como la persistencia de cambios reales de escena, archivos y viewport. Las comprobaciones de navegador sobre el nuevo SHA se realizan en la revisión independiente.
+
+La validación de publicaciones exige una fecha local real en formato `YYYY-MM-DDTHH:mm` (segundos opcionales), sin normalización de días imposibles ni fechas parciales. La prueba final cubre año bisiesto, campos horarios fuera de rango y borradores/publicaciones manuales sin fecha.

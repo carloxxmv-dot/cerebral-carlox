@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { newWorkspace, parseWorkspace, removeDemo, type Brand, type Post } from '../src/lib/local/model';
+import { newWorkspace, validatePost, parseWorkspace, removeDemo, type Brand, type Post } from '../src/lib/local/model';
 
 const brand: Brand = { id: 'my-brand', isDemo: false, name: 'Mi marca', color: '#336699', handle: '', timezone: 'Europe/Madrid' };
 const post: Post = { id: 'my-post', isDemo: false, brandId: brand.id, title: 'Mi publicación', caption: 'Texto propio', network: 'pinterest', format: 'post', status: 'draft', scheduledAt: '', mediaIds: [], publishedUrl: '', tags: [], createdAt: '2026-12-03T12:00:00Z', updatedAt: '2026-12-03T12:00:00Z' };
@@ -79,4 +79,16 @@ test('damaged storage is preserved until explicit recovery; quota failure does n
   assert.throws(() => storage.updateWorkspace(data => data), /Recupera primero/);
   delete (globalThis as Record<string, unknown>).window;
   delete (globalThis as Record<string, unknown>).localStorage;
+});
+
+
+test('scheduled posts require a real local date and bounded time', () => {
+  for (const scheduledAt of ['2026', '2026-02-31T12:00', '2026-01-01T24:00', '2026-01-01T12:60', '2026-01-01T12:30:60', '2026-01-01T12:30Z', '']) {
+    assert.notEqual(validatePost({ ...post, status: 'planned', scheduledAt }), null);
+  }
+  assert.equal(validatePost({ ...post, status: 'planned', scheduledAt: '2028-02-29T12:30' }), null);
+  assert.equal(validatePost({ ...post, status: 'planned', scheduledAt: '2028-02-29T12:30:59' }), null);
+  assert.equal(validatePost({ ...post, status: 'draft', scheduledAt: '' }), null);
+  assert.equal(validatePost({ ...post, status: 'manualPublished', scheduledAt: '', publishedUrl: 'https://example.com/post' }), null);
+  assert.notEqual(validatePost({ ...post, status: 'draft', scheduledAt: '2026' }), null);
 });

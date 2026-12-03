@@ -167,8 +167,8 @@ export function validatePost(p: Post): string | null {
     return "Elige una marca y escribe un título.";
   if (!NETWORKS.includes(p.network)) return "Selecciona una red válida.";
   if (
-    p.status === "planned" &&
-    (!p.scheduledAt || !Number.isFinite(Date.parse(p.scheduledAt)))
+    (p.status === "planned" && !p.scheduledAt) ||
+    (p.scheduledAt !== "" && !validLocalDateTime(p.scheduledAt))
   )
     return "Elige una fecha y una hora válidas.";
   if (p.status === "manualPublished" && !safeHttpUrl(p.publishedUrl))
@@ -183,6 +183,18 @@ export function validDate(value: string): boolean {
   const date = new Date(`${value}T12:00:00Z`);
   return (
     Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+export function validLocalDateTime(value: string): boolean {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(
+    value,
+  );
+  return (
+    !!match &&
+    validDate(match[1]) &&
+    Number(match[2]) < 24 &&
+    Number(match[3]) < 60 &&
+    (match[4] === undefined || Number(match[4]) < 60)
   );
 }
 export function validTimezone(value: string): boolean {
