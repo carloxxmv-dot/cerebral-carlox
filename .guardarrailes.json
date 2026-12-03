@@ -1,0 +1,43 @@
+{
+  "ignorar": [
+    "next-env.d.ts",
+    "src/app/fonts/**",
+    "public/excalidraw/**",
+    "public/pdfjs/**"
+  ],
+  "ignorar_por_regla": {
+    "FE-05": [
+      "src/components/stories/**"
+    ],
+    "FE-06": [
+      "src/components/stories/**"
+    ],
+    "FE-08": [
+      "src/components/docs/doc-editor.css",
+      "src/components/videos/notes-editor.css"
+    ],
+    "FE-10": [
+      "src/components/stories/**",
+      "src/components/docs/**",
+      "src/components/bc/badge.tsx",
+      "src/components/bc/terminal.tsx"
+    ]
+  },
+  "permitir": [
+    "var\\(--shadow-focus\\)"
+  ],
+  "desactivar": [],
+  "capas": [
+    {
+      "desde": "use client",
+      "no_importar": [
+        ".server\"",
+        "/lib/server/",
+        "supabase/admin",
+        "from \"stripe\"",
+        "from \"pg\""
+      ],
+      "motivo": "Un componente de cliente no toca credenciales ni l\u00f3gica de servidor; llama a una API o server action."
+    }
+  ]
+}

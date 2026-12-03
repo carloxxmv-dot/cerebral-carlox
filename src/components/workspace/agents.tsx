@@ -1,0 +1,350 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { Plus, Trash2, Download, FilePenLine } from "lucide-react";
+import { Button, PageHeader, askConfirm } from "@/components/bc";
+import { download, updateWorkspace, useWorkspace } from "@/lib/local/store";
+import { uid, type Agent, type Skill } from "@/lib/local/model";
+import { DemoBadge, Empty, ErrorMessage, Field, Modal, Notice } from "./ui";
+import { EmptyRoom } from "./room";
+export default function AgentsPage({
+  view,
+}: {
+  view: "general" | "team" | "skills";
+}) {
+  const w = useWorkspace(),
+    [agent, setAgent] = useState<Agent | null>(null),
+    [skill, setSkill] = useState<Skill | null>(null),
+    [error, setError] = useState("");
+  const save = () => {
+    try {
+      if (agent) {
+        if (!agent.name.trim() || !agent.role.trim())
+          throw new Error("Escribe el nombre y la función del agente.");
+        updateWorkspace((d) => ({
+          ...d,
+          agents: [
+            { ...agent, isDemo: false, status: "Sin conectar" },
+            ...d.agents.filter((a) => a.id !== agent.id),
+          ],
+        }));
+        setAgent(null);
+      }
+      if (skill) {
+        if (!skill.name.trim() || !skill.instructions.trim())
+          throw new Error("Escribe el nombre y las instrucciones.");
+        updateWorkspace((d) => ({
+          ...d,
+          skills: [
+            { ...skill, isDemo: false },
+            ...d.skills.filter((a) => a.id !== skill.id),
+          ],
+        }));
+        setSkill(null);
+      }
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const remove = async (id: string, kind: "agents" | "skills") => {
+    if (
+      await askConfirm({
+        title: "¿Eliminar esta ficha?",
+        danger: true,
+        confirmLabel: "Eliminar",
+      })
+    )
+      updateWorkspace((d) => ({
+        ...d,
+        [kind]: d[kind].filter((x) => x.id !== id),
+      }));
+  };
+  return (
+    <>
+      <PageHeader
+        display
+        title={
+          view === "skills"
+            ? "Skills de vídeo"
+            : view === "team"
+              ? "Equipo"
+              : "Agentes"
+        }
+        actions={
+          view === "skills" ? (
+            <Button
+              variant="primary"
+              leading={<Plus size={16} />}
+              onClick={() =>
+                setSkill({
+                  id: uid(),
+                  isDemo: false,
+                  name: "",
+                  description: "",
+                  instructions: "",
+                  category: "Vídeo",
+                })
+              }
+            >
+              Nueva skill
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              leading={<Plus size={16} />}
+              onClick={() =>
+                setAgent({
+                  id: uid(),
+                  isDemo: false,
+                  name: "",
+                  role: "",
+                  instructions: "",
+                  status: "Sin conectar",
+                  skills: [],
+                })
+              }
+            >
+              Añadir agente
+            </Button>
+          )
+        }
+      />
+      {view === "general" ? (
+        <>
+          <div className="cc-room-panel">
+            <EmptyRoom />
+            <div className="cc-between">
+              <span className="cc-badge">Sin agentes conectados</span>
+              <Link href="/agentes/equipo">Configurar equipo</Link>
+            </div>
+          </div>
+          <div className="cc-split cc-section">
+            <section className="cc-panel">
+              <h2>Equipo propio</h2>
+              <p className="cc-muted mt-3">
+                {w.agents.filter((a) => !a.isDemo).length} fichas preparadas
+              </p>
+              <Link className="inline-block mt-4" href="/agentes/equipo">
+                Ver equipo
+              </Link>
+            </section>
+            <section className="cc-panel">
+              <h2>Instrucciones de vídeo</h2>
+              <p className="cc-muted mt-3">
+                {w.skills.filter((a) => !a.isDemo).length} skills propias
+              </p>
+              <Link className="inline-block mt-4" href="/agentes/skills-video">
+                Ver skills
+              </Link>
+            </section>
+          </div>
+        </>
+      ) : (
+        <>
+          <Notice>
+            {view === "team"
+              ? "Las fichas preparan tu equipo. Ningún agente ejecuta tareas hasta conectar un proveedor."
+              : "Guarda tus procesos e instrucciones. Las skills no ejecutan procesos por sí solas."}
+          </Notice>
+          <div className="cc-panel">
+            {view === "team"
+              ? w.agents.map((a) => (
+                  <div className="cc-list-item" key={a.id}>
+                    <div>
+                      <div className="cc-row">
+                        <h2>{a.name}</h2>
+                        {a.isDemo && <DemoBadge />}
+                        <span className="cc-badge">{a.status}</span>
+                      </div>
+                      <p>{a.role}</p>
+                      <div className="cc-row mt-3">
+                        {a.skills.map((s) => (
+                          <span className="cc-badge" key={s}>
+                            {s}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="cc-actions">
+                      <Button
+                        variant="ghost"
+                        onClick={() => setAgent(a)}
+                        leading={<FilePenLine size={16} />}
+                      >
+                        Editar
+                      </Button>
+                      <Button
+                        aria-label={`Eliminar ${a.name}`}
+                        variant="ghost"
+                        onClick={() => void remove(a.id, "agents")}
+                      >
+                        <Trash2 size={16} />
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              : w.skills.map((s) => (
+                  <div className="cc-list-item" key={s.id}>
+                    <div>
+                      <div className="cc-row">
+                        <h2>{s.name}</h2>
+                        {s.isDemo && <DemoBadge />}
+                      </div>
+                      <p>{s.description}</p>
+                      <span className="cc-badge mt-3">{s.category}</span>
+                    </div>
+                    <div className="cc-actions">
+                      <Button variant="ghost" onClick={() => setSkill(s)}>
+                        Editar
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        aria-label={`Descargar ${s.name}`}
+                        onClick={() =>
+                          download(
+                            `# ${s.name}\n\n${s.instructions}`,
+                            `${s.name.replace(/[^\p{L}\p{N}-]/gu, "-")}.md`,
+                            "text/markdown",
+                          )
+                        }
+                      >
+                        <Download size={16} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        aria-label={`Eliminar ${s.name}`}
+                        onClick={() => void remove(s.id, "skills")}
+                      >
+                        <Trash2 size={16} />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+          </div>
+          {(view === "team" ? !w.agents.length : !w.skills.length) && (
+            <Empty
+              title={
+                view === "team"
+                  ? "Todavía no hay agentes"
+                  : "Todavía no hay skills"
+              }
+            />
+          )}
+        </>
+      )}
+      {(agent || skill) && (
+        <Modal
+          title={agent ? "Ficha de agente" : "Skill de vídeo"}
+          onClose={() => {
+            setAgent(null);
+            setSkill(null);
+            setError("");
+          }}
+        >
+          <form
+            className="cc-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save();
+            }}
+          >
+            {agent ? (
+              <>
+                <Field label="Nombre">
+                  <input
+                    required
+                    autoFocus
+                    className="cc-input"
+                    value={agent.name}
+                    onChange={(e) =>
+                      setAgent({ ...agent, name: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Función">
+                  <input
+                    required
+                    className="cc-input"
+                    value={agent.role}
+                    onChange={(e) =>
+                      setAgent({ ...agent, role: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Instrucciones">
+                  <textarea
+                    className="cc-input"
+                    value={agent.instructions}
+                    onChange={(e) =>
+                      setAgent({ ...agent, instructions: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Skills separadas por comas">
+                  <input
+                    className="cc-input"
+                    value={agent.skills.join(",")}
+                    onChange={(e) =>
+                      setAgent({
+                        ...agent,
+                        skills: e.target.value.split(",").map((s) => s.trim()),
+                      })
+                    }
+                  />
+                </Field>
+              </>
+            ) : skill ? (
+              <>
+                <Field label="Nombre">
+                  <input
+                    required
+                    autoFocus
+                    className="cc-input"
+                    value={skill.name}
+                    onChange={(e) =>
+                      setSkill({ ...skill, name: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Categoría">
+                  <input
+                    className="cc-input"
+                    value={skill.category}
+                    onChange={(e) =>
+                      setSkill({ ...skill, category: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Descripción">
+                  <input
+                    className="cc-input"
+                    value={skill.description}
+                    onChange={(e) =>
+                      setSkill({ ...skill, description: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Instrucciones">
+                  <textarea
+                    required
+                    className="cc-input"
+                    style={{ minHeight: 240 }}
+                    value={skill.instructions}
+                    onChange={(e) =>
+                      setSkill({ ...skill, instructions: e.target.value })
+                    }
+                  />
+                </Field>
+              </>
+            ) : null}
+            <ErrorMessage text={error} />
+            <Button variant="primary" type="submit">
+              Guardar ficha
+            </Button>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}

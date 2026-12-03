@@ -1,0 +1,82 @@
+[
+  {
+    "font": "instrumentsans",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentsans/OFL.txt",
+    "file": "instrumentsans.txt"
+  },
+  {
+    "font": "gabarito",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/gabarito/OFL.txt",
+    "file": "gabarito.txt"
+  },
+  {
+    "font": "yellowtail",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/apache/yellowtail/LICENSE.txt",
+    "file": "yellowtail.txt"
+  },
+  {
+    "font": "courierprime",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/courierprime/OFL.txt",
+    "file": "courierprime.txt"
+  },
+  {
+    "font": "archivo",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/archivo/OFL.txt",
+    "file": "archivo.txt"
+  },
+  {
+    "font": "bodonimoda",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/bodonimoda/OFL.txt",
+    "file": "bodonimoda.txt"
+  },
+  {
+    "font": "lexend",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/lexend/OFL.txt",
+    "file": "lexend.txt"
+  },
+  {
+    "font": "literata",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/literata/OFL.txt",
+    "file": "literata.txt"
+  },
+  {
+    "font": "comicneue",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/comicneue/OFL.txt",
+    "file": "comicneue.txt"
+  },
+  {
+    "font": "marckscript",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/marckscript/OFL.txt",
+    "file": "marckscript.txt"
+  },
+  {
+    "font": "fraunces",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/fraunces/OFL.txt",
+    "file": "fraunces.txt"
+  },
+  {
+    "font": "coiny",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/coiny/OFL.txt",
+    "file": "coiny.txt"
+  },
+  {
+    "font": "limelight",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/limelight/OFL.txt",
+    "file": "limelight.txt"
+  },
+  {
+    "font": "gravitasone",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/gravitasone/OFL.txt",
+    "file": "gravitasone.txt"
+  },
+  {
+    "font": "anton",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/OFL.txt",
+    "file": "anton.txt"
+  },
+  {
+    "font": "caveat",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/caveat/OFL.txt",
+    "file": "caveat.txt"
+  }
+]
