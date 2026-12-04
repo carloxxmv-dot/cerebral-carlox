@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Plus,
   ChevronLeft,
@@ -14,6 +14,8 @@ import {
   MessageCircle,
   Bookmark,
   GripVertical,
+  RefreshCw,
+  ExternalLink,
 } from "lucide-react";
 import { Button, PageHeader, askConfirm } from "@/components/bc";
 import {
@@ -473,7 +475,59 @@ export default function SocialPage({
     [query, setQuery] = useState(""),
     [network, setNetwork] = useState("all"),
     [status, setStatus] = useState("all"),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [igFeed, setIgFeed] = useState<{
+      connectedCount: number;
+      accounts: Array<{
+        id: string;
+        username: string;
+        name: string;
+        followersCount: number | null;
+        mediaCount: number | null;
+      }>;
+      media: Array<{
+        id: string;
+        caption: string;
+        mediaType: string;
+        mediaUrl: string | null;
+        thumbnailUrl: string | null;
+        permalink: string | null;
+        timestamp: string;
+        likeCount: number | null;
+        commentsCount: number | null;
+        accountUsername: string;
+      }>;
+      errors: string[];
+    }>({ connectedCount: 0, accounts: [], media: [], errors: [] }),
+    [loadingIg, setLoadingIg] = useState(false);
+
+  const loadInstagramMedia = useCallback(async () => {
+    setLoadingIg(true);
+    try {
+      const qs = w.selectedBrandId
+        ? `?brandId=${encodeURIComponent(w.selectedBrandId)}`
+        : "";
+      const res = await fetch(`/api/social/instagram/media${qs}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as typeof igFeed;
+      setIgFeed({
+        connectedCount: data.connectedCount ?? 0,
+        accounts: Array.isArray(data.accounts) ? data.accounts : [],
+        media: Array.isArray(data.media) ? data.media : [],
+        errors: Array.isArray(data.errors) ? data.errors : [],
+      });
+    } catch (err) {
+      void err;
+    } finally {
+      setLoadingIg(false);
+    }
+  }, [w.selectedBrandId]);
+
+  useEffect(() => {
+    void loadInstagramMedia();
+  }, [loadInstagramMedia]);
   const clock = useBrandClock(
     w.brands.find((b) => b.id === w.selectedBrandId)?.timezone,
   );
@@ -844,13 +898,158 @@ export default function SocialPage({
           </div>
         </>
       )}
-      {view === "posts" && table}
+      {view === "posts" && (
+        <>
+          <section className="cc-panel cc-section">
+            <div className="cc-between mb-4">
+              <div>
+                <h2>Publicaciones en Instagram</h2>
+                <p className="cc-muted text-sm">
+                  {igFeed.accounts.length > 0
+                    ? igFeed.accounts
+                        .map(
+                          (a) =>
+                            `@${a.username}${a.followersCount !== null ? ` · ${a.followersCount.toLocaleString("es")} seguidores` : ""}${a.mediaCount !== null ? ` · ${a.mediaCount} publicaciones` : ""}`,
+                        )
+                        .join(" · ")
+                    : "Conecta la marca en Ajustes para traer sus publicaciones reales."}
+                </p>
+              </div>
+              <div className="cc-actions">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={loadingIg}
+                  leading={<RefreshCw size={14} />}
+                  onClick={() => void loadInstagramMedia()}
+                >
+                  Actualizar
+                </Button>
+                <Link href="/ajustes" className="cc-btn cc-btn-secondary text-sm">
+                  Ajustes de conexión
+                </Link>
+              </div>
+            </div>
+            {igFeed.errors.length > 0 && (
+              <ErrorMessage text={igFeed.errors.join(" · ")} />
+            )}
+            {igFeed.media.length > 0 ? (
+              <div className="cc-feed-grid">
+                {igFeed.media.map((item) => {
+                  const previewSrc = item.thumbnailUrl || item.mediaUrl;
+                  return (
+                    <div key={item.id} className="cc-panel p-3 space-y-2">
+                      {previewSrc ? (
+                        <Image
+                          unoptimized
+                          width={640}
+                          height={640}
+                          src={previewSrc}
+                          alt={item.caption.slice(0, 80) || "Publicación de Instagram"}
+                          className="w-full aspect-square object-cover rounded"
+                        />
+                      ) : (
+                        <div className="w-full aspect-square flex items-center justify-center rounded border border-[var(--line)]">
+                          <ImageIcon size={24} />
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-xs cc-muted">
+                        <span>@{item.accountUsername} · {item.mediaType}</span>
+                        <span>
+                          {item.timestamp
+                            ? new Date(item.timestamp).toLocaleDateString("es-ES")
+                            : ""}
+                        </span>
+                      </div>
+                      <p className="text-sm line-clamp-3">
+                        {item.caption || "Sin descripción"}
+                      </p>
+                      <div className="flex items-center justify-between text-xs pt-1">
+                        <span className="cc-muted">
+                          {item.likeCount ?? 0} me gusta · {item.commentsCount ?? 0} comentarios
+                        </span>
+                        {item.permalink && (
+                          <a
+                            href={item.permalink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 underline"
+                          >
+                            Ver <ExternalLink size={12} />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : igFeed.connectedCount > 0 ? (
+              <p className="cc-muted text-sm">
+                Cuenta vinculada sin publicaciones recientes devueltas por la API.
+              </p>
+            ) : (
+              <p className="cc-muted text-sm">
+                Aún no hay una cuenta de Instagram guardada para esta selección. Ve a{" "}
+                <Link href="/ajustes" className="underline">
+                  Ajustes → Conexiones
+                </Link>{" "}
+                y completa el enlace.
+              </p>
+            )}
+          </section>
+          {table}
+        </>
+      )}
       {view === "feed" && (
         <>
           <Notice>
             Vista previa editorial. Arrastra o usa los botones de orden. La
             cuadrícula no cambia ninguna cuenta conectada.
           </Notice>
+          {igFeed.media.length > 0 && (
+            <section className="cc-panel cc-section mb-6">
+              <div className="cc-between mb-4">
+                <h2>Feed publicado en Instagram</h2>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={loadingIg}
+                  leading={<RefreshCw size={14} />}
+                  onClick={() => void loadInstagramMedia()}
+                >
+                  Actualizar
+                </Button>
+              </div>
+              <div className="cc-feed-grid">
+                {igFeed.media.slice(0, 12).map((item) => {
+                  const previewSrc = item.thumbnailUrl || item.mediaUrl;
+                  return (
+                    <a
+                      key={item.id}
+                      href={item.permalink || "#"}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="cc-feed-tile"
+                    >
+                      {previewSrc ? (
+                        <Image
+                          unoptimized
+                          width={640}
+                          height={640}
+                          src={previewSrc}
+                          alt={item.caption.slice(0, 60) || "Instagram"}
+                          className=""
+                        />
+                      ) : (
+                        <span>{item.caption.slice(0, 40) || item.mediaType}</span>
+                      )}
+                      <small>@{item.accountUsername}</small>
+                    </a>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           <div className="cc-feed">
             <div className="cc-feed-head">
               <div className="cc-feed-avatar">

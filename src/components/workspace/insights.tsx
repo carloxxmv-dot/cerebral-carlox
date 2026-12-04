@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
-import { Plus, Trash2, Download } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Plus, Trash2, Download, RefreshCw } from "lucide-react";
 import { Button, PageHeader, askConfirm } from "@/components/bc";
 import { download, updateWorkspace, useWorkspace } from "@/lib/local/store";
 import {
@@ -24,7 +25,63 @@ export default function InsightsPage({
     [error, setError] = useState(""),
     [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
-    [net, setNet] = useState("all");
+    [net, setNet] = useState("all"),
+    [igStats, setIgStats] = useState<{
+      connectedCount: number;
+      followers: number;
+      mediaCount: number;
+      recentLikes: number;
+      recentComments: number;
+      usernames: string[];
+      errors: string[];
+    } | null>(null),
+    [loadingIg, setLoadingIg] = useState(false);
+
+  const loadIgAnalytics = useCallback(async () => {
+    if (view !== "analytics") return;
+    setLoadingIg(true);
+    try {
+      const qs = w.selectedBrandId
+        ? `?brandId=${encodeURIComponent(w.selectedBrandId)}`
+        : "";
+      const res = await fetch(`/api/social/instagram/media${qs}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        connectedCount?: number;
+        accounts?: Array<{
+          username: string;
+          followersCount: number | null;
+          mediaCount: number | null;
+        }>;
+        media?: Array<{
+          likeCount: number | null;
+          commentsCount: number | null;
+        }>;
+        errors?: string[];
+      };
+      const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+      const media = Array.isArray(data.media) ? data.media : [];
+      setIgStats({
+        connectedCount: data.connectedCount ?? 0,
+        followers: accounts.reduce((acc, a) => acc + (a.followersCount ?? 0), 0),
+        mediaCount: accounts.reduce((acc, a) => acc + (a.mediaCount ?? 0), 0),
+        recentLikes: media.reduce((acc, m) => acc + (m.likeCount ?? 0), 0),
+        recentComments: media.reduce((acc, m) => acc + (m.commentsCount ?? 0), 0),
+        usernames: accounts.map((a) => `@${a.username}`),
+        errors: Array.isArray(data.errors) ? data.errors : [],
+      });
+    } catch (err) {
+      void err;
+    } finally {
+      setLoadingIg(false);
+    }
+  }, [view, w.selectedBrandId]);
+
+  useEffect(() => {
+    void loadIgAnalytics();
+  }, [loadIgAnalytics]);
   const hooks = w.hooks.filter(
       (h) => !w.selectedBrandId || h.brandId === w.selectedBrandId,
     ),
@@ -163,9 +220,53 @@ export default function InsightsPage({
       <Notice>
         {view === "hooks"
           ? "Compara dos aperturas con resultados introducidos manualmente. No se publican pruebas en ninguna red."
-          : "Datos manuales. Las cuentas sociales no están conectadas; no se muestran resultados inventados."}
+          : igStats && igStats.connectedCount > 0
+            ? `Instagram conectado (${igStats.usernames.join(", ") || "en sincronización"}). Debajo puedes combinarlo con métricas manuales de otras redes.`
+            : "Datos manuales. Conecta una cuenta de Instagram en Ajustes para ver sus métricas reales."}
       </Notice>
       <ErrorMessage text={error} />
+      {view === "analytics" && igStats && igStats.connectedCount > 0 && (
+        <section className="cc-panel cc-section">
+          <div className="cc-between mb-4">
+            <div>
+              <h2>Instagram en tiempo real</h2>
+              <p className="cc-muted text-sm">
+                {igStats.usernames.join(" · ") || "Cuenta conectada"}
+              </p>
+            </div>
+            <div className="cc-actions">
+              <Button
+                size="sm"
+                variant="outline"
+                loading={loadingIg}
+                leading={<RefreshCw size={14} />}
+                onClick={() => void loadIgAnalytics()}
+              >
+                Actualizar
+              </Button>
+              <Link href="/redes/publicaciones" className="cc-btn cc-btn-secondary text-sm">
+                Ver publicaciones
+              </Link>
+            </div>
+          </div>
+          {igStats.errors.length > 0 && (
+            <ErrorMessage text={igStats.errors.join(" · ")} />
+          )}
+          <div className="cc-metric-strip">
+            {[
+              ["Seguidores", igStats.followers],
+              ["Publicaciones totales", igStats.mediaCount],
+              ["Me gusta (últimas 24)", igStats.recentLikes],
+              ["Comentarios (últimas 24)", igStats.recentComments],
+            ].map(([label, val]) => (
+              <div key={String(label)}>
+                <strong>{Number(val).toLocaleString("es")}</strong>
+                <span>{label}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {view === "hooks" ? (
         <>
           {!hooks.length ? (

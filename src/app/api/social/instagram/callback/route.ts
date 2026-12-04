@@ -28,6 +28,7 @@ export async function GET(request: Request) {
   const oauthError = reqUrl.searchParams.get("error");
   if (oauthError) {
     const desc = reqUrl.searchParams.get("error_description") || oauthError;
+    console.error("[instagram/callback] Meta OAuth error:", desc);
     return settingsRedirect(origin, { status: "error", reason: desc });
   }
 
@@ -36,6 +37,7 @@ export async function GET(request: Request) {
   const state = reqUrl.searchParams.get("state")?.trim() ?? "";
 
   if (!code || !state) {
+    console.error("[instagram/callback] Missing code or state");
     return settingsRedirect(origin, {
       status: "error",
       reason: "Meta no devolvió el código o el estado OAuth.",
@@ -136,7 +138,11 @@ export async function GET(request: Request) {
         code,
       });
 
-      const accounts = await fetchUnifiedInstagramAccounts(tokenRes.accessToken);
+      const accounts = await fetchUnifiedInstagramAccounts(
+        tokenRes.accessToken,
+        igConfig.appId,
+        igConfig.appSecret,
+      );
       const encryptedAccessToken = encryptSecret(tokenRes.accessToken);
       const expiresAt = tokenRes.expiresIn
         ? new Date(Date.now() + tokenRes.expiresIn * 1000).toISOString()
@@ -228,9 +234,11 @@ export async function GET(request: Request) {
       username: profile.username,
     });
   } catch (err) {
+    const reason = err instanceof Error ? err.message : "Error inesperado al conectar Instagram.";
+    console.error("[instagram/callback] Failed:", reason);
     return settingsRedirect(origin, {
       status: "error",
-      reason: err instanceof Error ? err.message : "Error inesperado al conectar Instagram.",
+      reason,
     });
   }
 }

@@ -31,6 +31,28 @@ export interface InstagramProfile {
   name: string;
 }
 
+export interface InstagramAccountDetails {
+  id: string;
+  username: string;
+  name: string;
+  followersCount: number | null;
+  mediaCount: number | null;
+  profilePictureUrl: string | null;
+}
+
+export interface InstagramMediaItem {
+  id: string;
+  caption: string;
+  mediaType: string;
+  mediaProductType: string;
+  mediaUrl: string | null;
+  thumbnailUrl: string | null;
+  permalink: string | null;
+  timestamp: string;
+  likeCount: number | null;
+  commentsCount: number | null;
+}
+
 export interface InstagramPublishResult {
   creationId: string;
   mediaId: string;
@@ -104,6 +126,19 @@ async function parseMetaJson(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
+async function safeMetaGet(url: URL): Promise<{ ok: boolean; data: Record<string, unknown> }> {
+  try {
+    const res = await fetch(url.toString(), { cache: "no-store" });
+    const data = await parseMetaJson(res);
+    return { ok: res.ok, data };
+  } catch (err) {
+    return {
+      ok: false,
+      data: { error: { message: err instanceof Error ? err.message : "Error de red Meta" } },
+    };
+  }
+}
+
 function extractMetaError(payload: Record<string, unknown>, fallback: string): string {
   const errorObj = payload.error as Record<string, unknown> | undefined;
   if (errorObj && typeof errorObj.message === "string") {
@@ -138,75 +173,165 @@ export async function exchangeUnifiedCodeForToken(params: {
   return { accessToken: data.access_token, expiresIn };
 }
 
+function pushUniqueProfile(map: Map<string, InstagramProfile>, raw: Record<string, unknown>) {
+  const id =
+    typeof raw.id === "string" || typeof raw.id === "number"
+      ? String(raw.id)
+      : typeof raw.user_id === "string" || typeof raw.user_id === "number"
+        ? String(raw.user_id)
+        : "";
+  const username = typeof raw.username === "string" ? raw.username : "";
+  const name = typeof raw.name === "string" ? raw.name : username;
+  if (!id || (!username && !raw.ig_id)) return;
+  if (!map.has(id)) {
+    map.set(id, {
+      accountId: id,
+      username: username || id,
+      accountType: "BUSINESS_UNIFIED",
+      name: name || username || id,
+    });
+  }
+}
+
 export async function fetchUnifiedInstagramAccounts(
   accessToken: string,
+  appId?: string,
+  appSecret?: string,
 ): Promise<InstagramProfile[]> {
+  const profiles = new Map<string, InstagramProfile>();
+
   const assignedUrl = new URL(
     `https://graph.facebook.com/${META_GRAPH_VERSION}/me/assigned_instagram_accounts`,
   );
   assignedUrl.searchParams.set("fields", "id,username,name,profile_picture_url");
   assignedUrl.searchParams.set("access_token", accessToken);
+  const assignedRes = await safeMetaGet(assignedUrl);
+  if (assignedRes.ok && Array.isArray(assignedRes.data.data)) {
+    for (const item of assignedRes.data.data as Array<Record<string, unknown>>) {
+      pushUniqueProfile(profiles, item);
+    }
+  }
+  if (profiles.size > 0) {
+    return Array.from(profiles.values());
+  }
 
-  const assignedRes = await fetch(assignedUrl.toString(), { cache: "no-store" });
-  const assignedData = await parseMetaJson(assignedRes);
+  const targetIds = new Set<string>();
+  const businessIds = new Set<string>();
+  let grantedScopes: string[] = [];
 
-  const profiles: InstagramProfile[] = [];
-  if (assignedRes.ok && Array.isArray(assignedData.data)) {
-    for (const item of assignedData.data as Array<Record<string, unknown>>) {
-      const id =
-        typeof item.id === "string" || typeof item.id === "number" ? String(item.id) : "";
-      const username = typeof item.username === "string" ? item.username : "";
-      const name = typeof item.name === "string" ? item.name : username;
-      if (id) {
-        profiles.push({
-          accountId: id,
-          username: username || id,
-          accountType: "BUSINESS_UNIFIED",
-          name: name || username || id,
-        });
+  if (appId && appSecret) {
+    const debugUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/debug_token`);
+    debugUrl.searchParams.set("input_token", accessToken);
+    debugUrl.searchParams.set("access_token", `${appId}|${appSecret}`);
+    const debugRes = await safeMetaGet(debugUrl);
+    const debugData = debugRes.data.data as Record<string, unknown> | undefined;
+    if (debugRes.ok && debugData) {
+      if (Array.isArray(debugData.scopes)) {
+        grantedScopes = debugData.scopes.filter((s): s is string => typeof s === "string");
+      }
+      if (typeof debugData.client_business_id === "string" && debugData.client_business_id) {
+        businessIds.add(debugData.client_business_id);
+      }
+      if (Array.isArray(debugData.granular_scopes)) {
+        for (const gs of debugData.granular_scopes as Array<Record<string, unknown>>) {
+          if (Array.isArray(gs.target_ids)) {
+            for (const tid of gs.target_ids) {
+              if (typeof tid === "string" || typeof tid === "number") {
+                targetIds.add(String(tid));
+              }
+            }
+          }
+        }
       }
     }
   }
 
-  if (profiles.length > 0) {
-    return profiles;
+  for (const tid of targetIds) {
+    const nodeUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(tid)}`);
+    nodeUrl.searchParams.set("fields", "id,username,name,instagram_business_account{id,username,name}");
+    nodeUrl.searchParams.set("access_token", accessToken);
+    const nodeRes = await safeMetaGet(nodeUrl);
+    if (nodeRes.ok) {
+      const igBiz = nodeRes.data.instagram_business_account as Record<string, unknown> | undefined;
+      if (igBiz) {
+        pushUniqueProfile(profiles, igBiz);
+      } else {
+        pushUniqueProfile(profiles, nodeRes.data);
+      }
+    }
+  }
+  if (profiles.size > 0) {
+    return Array.from(profiles.values());
   }
 
   const pagesUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts`);
   pagesUrl.searchParams.set("fields", "id,name,instagram_business_account{id,username,name}");
   pagesUrl.searchParams.set("access_token", accessToken);
-  const pagesRes = await fetch(pagesUrl.toString(), { cache: "no-store" });
-  const pagesData = await parseMetaJson(pagesRes);
-
-  if (pagesRes.ok && Array.isArray(pagesData.data)) {
-    for (const page of pagesData.data as Array<Record<string, unknown>>) {
+  const pagesRes = await safeMetaGet(pagesUrl);
+  if (pagesRes.ok && Array.isArray(pagesRes.data.data)) {
+    for (const page of pagesRes.data.data as Array<Record<string, unknown>>) {
       const ig = page.instagram_business_account as Record<string, unknown> | undefined;
-      if (!ig) continue;
-      const id = typeof ig.id === "string" || typeof ig.id === "number" ? String(ig.id) : "";
-      const username = typeof ig.username === "string" ? ig.username : "";
-      const name = typeof ig.name === "string" ? ig.name : username;
-      if (id) {
-        profiles.push({
-          accountId: id,
-          username: username || id,
-          accountType: "BUSINESS_UNIFIED",
-          name: name || username || id,
-        });
+      if (ig) pushUniqueProfile(profiles, ig);
+    }
+  }
+  if (profiles.size > 0) {
+    return Array.from(profiles.values());
+  }
+
+  const businessesUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/me/businesses`);
+  businessesUrl.searchParams.set(
+    "fields",
+    "id,name,owned_instagram_accounts{id,username,name},client_instagram_accounts{id,username,name}",
+  );
+  businessesUrl.searchParams.set("access_token", accessToken);
+  const bizRes = await safeMetaGet(businessesUrl);
+  if (bizRes.ok && Array.isArray(bizRes.data.data)) {
+    for (const biz of bizRes.data.data as Array<Record<string, unknown>>) {
+      if (typeof biz.id === "string" || typeof biz.id === "number") {
+        businessIds.add(String(biz.id));
+      }
+      const owned = (biz.owned_instagram_accounts as { data?: Array<Record<string, unknown>> } | undefined)
+        ?.data;
+      const client = (biz.client_instagram_accounts as { data?: Array<Record<string, unknown>> } | undefined)
+        ?.data;
+      if (Array.isArray(owned)) {
+        for (const acc of owned) pushUniqueProfile(profiles, acc);
+      }
+      if (Array.isArray(client)) {
+        for (const acc of client) pushUniqueProfile(profiles, acc);
       }
     }
   }
-
-  if (profiles.length === 0) {
-    const errMsg = !assignedRes.ok
-      ? extractMetaError(
-          assignedData,
-          "No se devolvió ninguna cuenta profesional de Instagram asignada.",
-        )
-      : "No seleccionaste ninguna cuenta profesional de Instagram en el diálogo de Meta.";
-    throw new Error(errMsg);
+  if (profiles.size > 0) {
+    return Array.from(profiles.values());
   }
 
-  return profiles;
+  for (const bizId of businessIds) {
+    for (const edge of ["owned_instagram_accounts", "client_instagram_accounts"]) {
+      const edgeUrl = new URL(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(bizId)}/${edge}`,
+      );
+      edgeUrl.searchParams.set("fields", "id,username,name");
+      edgeUrl.searchParams.set("access_token", accessToken);
+      const edgeRes = await safeMetaGet(edgeUrl);
+      if (edgeRes.ok && Array.isArray(edgeRes.data.data)) {
+        for (const acc of edgeRes.data.data as Array<Record<string, unknown>>) {
+          pushUniqueProfile(profiles, acc);
+        }
+      }
+    }
+  }
+  if (profiles.size > 0) {
+    return Array.from(profiles.values());
+  }
+
+  const scopeHint = grantedScopes.length ? ` (permisos: ${grantedScopes.join(", ")})` : "";
+  const apiErr = !assignedRes.ok ? extractMetaError(assignedRes.data, "") : "";
+  throw new Error(
+    apiErr
+      ? `Meta no devolvió cuentas asignadas: ${apiErr}${scopeHint}`
+      : `Meta completó el login${scopeHint}, pero no devolvió ningún identificador de cuenta profesional de Instagram. Asegúrate de marcar la cuenta de Instagram en el diálogo de Meta o añádela en Meta Business Suite.`,
+  );
 }
 
 export async function exchangeCodeForInstagramToken(params: {
@@ -320,6 +445,72 @@ function resolveGraphBase(apiMode: "unified" | "instagram"): string {
   return apiMode === "unified"
     ? `https://graph.facebook.com/${META_GRAPH_VERSION}`
     : `https://graph.instagram.com/${INSTAGRAM_GRAPH_VERSION}`;
+}
+
+export async function fetchInstagramAccountDetails(params: {
+  accountId: string;
+  accessToken: string;
+  apiMode?: "unified" | "instagram";
+}): Promise<InstagramAccountDetails> {
+  const graphBase = resolveGraphBase(params.apiMode ?? "unified");
+  const url = new URL(`${graphBase}/${encodeURIComponent(params.accountId)}`);
+  url.searchParams.set("fields", "id,username,name,followers_count,media_count,profile_picture_url");
+  url.searchParams.set("access_token", params.accessToken);
+
+  const res = await fetch(url.toString(), { cache: "no-store" });
+  const data = await parseMetaJson(res);
+  if (!res.ok) {
+    throw new Error(extractMetaError(data, "No se pudieron obtener los detalles del perfil de Instagram"));
+  }
+
+  return {
+    id: typeof data.id === "string" ? data.id : params.accountId,
+    username: typeof data.username === "string" ? data.username : params.accountId,
+    name: typeof data.name === "string" ? data.name : "",
+    followersCount: typeof data.followers_count === "number" ? data.followers_count : null,
+    mediaCount: typeof data.media_count === "number" ? data.media_count : null,
+    profilePictureUrl: typeof data.profile_picture_url === "string" ? data.profile_picture_url : null,
+  };
+}
+
+export async function fetchInstagramRecentMedia(params: {
+  accountId: string;
+  accessToken: string;
+  apiMode?: "unified" | "instagram";
+  limit?: number;
+}): Promise<InstagramMediaItem[]> {
+  const graphBase = resolveGraphBase(params.apiMode ?? "unified");
+  const url = new URL(`${graphBase}/${encodeURIComponent(params.accountId)}/media`);
+  url.searchParams.set(
+    "fields",
+    "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count",
+  );
+  url.searchParams.set("limit", String(params.limit ?? 24));
+  url.searchParams.set("access_token", params.accessToken);
+
+  const res = await fetch(url.toString(), { cache: "no-store" });
+  const data = await parseMetaJson(res);
+  if (!res.ok) {
+    throw new Error(extractMetaError(data, "No se pudieron obtener las publicaciones de Instagram"));
+  }
+
+  if (!Array.isArray(data.data)) {
+    return [];
+  }
+
+  return (data.data as Array<Record<string, unknown>>).map((item) => ({
+    id: typeof item.id === "string" ? item.id : String(item.id ?? ""),
+    caption: typeof item.caption === "string" ? item.caption : "",
+    mediaType: typeof item.media_type === "string" ? item.media_type : "IMAGE",
+    mediaProductType:
+      typeof item.media_product_type === "string" ? item.media_product_type : "FEED",
+    mediaUrl: typeof item.media_url === "string" ? item.media_url : null,
+    thumbnailUrl: typeof item.thumbnail_url === "string" ? item.thumbnail_url : null,
+    permalink: typeof item.permalink === "string" ? item.permalink : null,
+    timestamp: typeof item.timestamp === "string" ? item.timestamp : "",
+    likeCount: typeof item.like_count === "number" ? item.like_count : null,
+    commentsCount: typeof item.comments_count === "number" ? item.comments_count : null,
+  }));
 }
 
 async function createMediaContainer(
