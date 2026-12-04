@@ -1,16 +1,26 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const INSTAGRAM_GRAPH_VERSION = "v26.0";
+export const META_GRAPH_VERSION = "v25.0";
 
 export const INSTAGRAM_SCOPES = [
   "instagram_business_basic",
   "instagram_business_content_publish",
 ] as const;
 
+export const UNIFIED_SCOPES = [
+  "instagram_basic",
+  "instagram_content_publish",
+  "instagram_manage_comments",
+  "instagram_manage_messages",
+] as const;
+
 export interface InstagramAppConfig {
   configured: boolean;
+  mode: "unified" | "instagram";
   appId: string;
   appSecret: string;
+  loginConfigId: string;
   redirectUri: string;
 }
 
@@ -34,6 +44,7 @@ function normalizeOrigin(raw: string): string {
 export function getInstagramAppConfig(requestOrigin?: string): InstagramAppConfig {
   const appId = process.env.INSTAGRAM_APP_ID?.trim() ?? "";
   const appSecret = process.env.INSTAGRAM_APP_SECRET?.trim() ?? "";
+  const loginConfigId = process.env.INSTAGRAM_LOGIN_CONFIG_ID?.trim() ?? "";
   const explicitRedirect = process.env.INSTAGRAM_REDIRECT_URI?.trim() ?? "";
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim() ?? requestOrigin ?? "";
   const redirectUri = explicitRedirect
@@ -44,8 +55,10 @@ export function getInstagramAppConfig(requestOrigin?: string): InstagramAppConfi
 
   return {
     configured: Boolean(appId && appSecret && redirectUri),
+    mode: loginConfigId ? "unified" : "instagram",
     appId,
     appSecret,
+    loginConfigId,
     redirectUri,
   };
 }
@@ -54,7 +67,21 @@ export function buildInstagramAuthorizeUrl(params: {
   appId: string;
   redirectUri: string;
   state: string;
+  loginConfigId?: string;
 }): string {
+  if (params.loginConfigId) {
+    const url = new URL("https://www.facebook.com/dialog/oauth");
+    url.searchParams.set("client_id", params.appId);
+    url.searchParams.set("config_id", params.loginConfigId);
+    url.searchParams.set("display", "page");
+    url.searchParams.set("override_default_response_type", "true");
+    url.searchParams.set("redirect_uri", params.redirectUri);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("state", params.state);
+    url.searchParams.set("prompt", "login");
+    return url.toString();
+  }
+
   const url = new URL("https://www.instagram.com/oauth/authorize");
   url.searchParams.set("enable_fb_login", "0");
   url.searchParams.set("force_authentication", "1");
@@ -86,6 +113,100 @@ function extractMetaError(payload: Record<string, unknown>, fallback: string): s
     return payload.error_message;
   }
   return fallback;
+}
+
+export async function exchangeUnifiedCodeForToken(params: {
+  appId: string;
+  appSecret: string;
+  redirectUri: string;
+  code: string;
+}): Promise<{ accessToken: string; expiresIn: number | null }> {
+  const url = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`);
+  url.searchParams.set("client_id", params.appId);
+  url.searchParams.set("client_secret", params.appSecret);
+  url.searchParams.set("redirect_uri", params.redirectUri);
+  url.searchParams.set("code", params.code);
+
+  const res = await fetch(url.toString(), { cache: "no-store" });
+  const data = await parseMetaJson(res);
+  if (!res.ok || typeof data.access_token !== "string") {
+    throw new Error(extractMetaError(data, "No se pudo canjear el código OAuth en Meta"));
+  }
+
+  const expiresIn =
+    typeof data.expires_in === "number" && data.expires_in > 0 ? data.expires_in : null;
+  return { accessToken: data.access_token, expiresIn };
+}
+
+export async function fetchUnifiedInstagramAccounts(
+  accessToken: string,
+): Promise<InstagramProfile[]> {
+  const assignedUrl = new URL(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/me/assigned_instagram_accounts`,
+  );
+  assignedUrl.searchParams.set("fields", "id,username,name,profile_picture_url");
+  assignedUrl.searchParams.set("access_token", accessToken);
+
+  const assignedRes = await fetch(assignedUrl.toString(), { cache: "no-store" });
+  const assignedData = await parseMetaJson(assignedRes);
+
+  const profiles: InstagramProfile[] = [];
+  if (assignedRes.ok && Array.isArray(assignedData.data)) {
+    for (const item of assignedData.data as Array<Record<string, unknown>>) {
+      const id =
+        typeof item.id === "string" || typeof item.id === "number" ? String(item.id) : "";
+      const username = typeof item.username === "string" ? item.username : "";
+      const name = typeof item.name === "string" ? item.name : username;
+      if (id) {
+        profiles.push({
+          accountId: id,
+          username: username || id,
+          accountType: "BUSINESS_UNIFIED",
+          name: name || username || id,
+        });
+      }
+    }
+  }
+
+  if (profiles.length > 0) {
+    return profiles;
+  }
+
+  const pagesUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts`);
+  pagesUrl.searchParams.set("fields", "id,name,instagram_business_account{id,username,name}");
+  pagesUrl.searchParams.set("access_token", accessToken);
+  const pagesRes = await fetch(pagesUrl.toString(), { cache: "no-store" });
+  const pagesData = await parseMetaJson(pagesRes);
+
+  if (pagesRes.ok && Array.isArray(pagesData.data)) {
+    for (const page of pagesData.data as Array<Record<string, unknown>>) {
+      const ig = page.instagram_business_account as Record<string, unknown> | undefined;
+      if (!ig) continue;
+      const id = typeof ig.id === "string" || typeof ig.id === "number" ? String(ig.id) : "";
+      const username = typeof ig.username === "string" ? ig.username : "";
+      const name = typeof ig.name === "string" ? ig.name : username;
+      if (id) {
+        profiles.push({
+          accountId: id,
+          username: username || id,
+          accountType: "BUSINESS_UNIFIED",
+          name: name || username || id,
+        });
+      }
+    }
+  }
+
+  if (profiles.length === 0) {
+    const errMsg = !assignedRes.ok
+      ? extractMetaError(
+          assignedData,
+          "No se devolvió ninguna cuenta profesional de Instagram asignada.",
+        )
+      : "No seleccionaste ninguna cuenta profesional de Instagram en el diálogo de Meta.";
+    throw new Error(errMsg);
+  }
+
+  return profiles;
 }
 
 export async function exchangeCodeForInstagramToken(params: {
@@ -195,7 +316,14 @@ export async function fetchInstagramProfile(accessToken: string): Promise<Instag
   return { accountId, username, accountType, name };
 }
 
+function resolveGraphBase(apiMode: "unified" | "instagram"): string {
+  return apiMode === "unified"
+    ? `https://graph.facebook.com/${META_GRAPH_VERSION}`
+    : `https://graph.instagram.com/${INSTAGRAM_GRAPH_VERSION}`;
+}
+
 async function createMediaContainer(
+  graphBase: string,
   accountId: string,
   accessToken: string,
   fields: Record<string, string>,
@@ -205,7 +333,7 @@ async function createMediaContainer(
     access_token: accessToken,
   });
   const res = await fetch(
-    `https://graph.instagram.com/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(accountId)}/media`,
+    `${graphBase}/${encodeURIComponent(accountId)}/media`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -220,10 +348,14 @@ async function createMediaContainer(
   return data.id;
 }
 
-async function waitForContainerReady(containerId: string, accessToken: string): Promise<void> {
+async function waitForContainerReady(
+  graphBase: string,
+  containerId: string,
+  accessToken: string,
+): Promise<void> {
   const maxAttempts = 15;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    const url = new URL(`https://graph.instagram.com/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(containerId)}`);
+    const url = new URL(`${graphBase}/${encodeURIComponent(containerId)}`);
     url.searchParams.set("fields", "status_code,status");
     url.searchParams.set("access_token", accessToken);
 
@@ -247,6 +379,7 @@ async function waitForContainerReady(containerId: string, accessToken: string): 
 }
 
 async function publishContainer(
+  graphBase: string,
   accountId: string,
   accessToken: string,
   creationId: string,
@@ -256,7 +389,7 @@ async function publishContainer(
     access_token: accessToken,
   });
   const res = await fetch(
-    `https://graph.instagram.com/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(accountId)}/media_publish`,
+    `${graphBase}/${encodeURIComponent(accountId)}/media_publish`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -271,8 +404,12 @@ async function publishContainer(
   return data.id;
 }
 
-async function fetchMediaPermalink(mediaId: string, accessToken: string): Promise<string | null> {
-  const url = new URL(`https://graph.instagram.com/${INSTAGRAM_GRAPH_VERSION}/${encodeURIComponent(mediaId)}`);
+async function fetchMediaPermalink(
+  graphBase: string,
+  mediaId: string,
+  accessToken: string,
+): Promise<string | null> {
+  const url = new URL(`${graphBase}/${encodeURIComponent(mediaId)}`);
   url.searchParams.set("fields", "id,permalink");
   url.searchParams.set("access_token", accessToken);
 
@@ -287,32 +424,42 @@ async function fetchMediaPermalink(mediaId: string, accessToken: string): Promis
 export async function publishInstagramMedia(params: {
   accountId: string;
   accessToken: string;
+  apiMode?: "unified" | "instagram";
   mediaKind: "image" | "reel" | "carousel";
   caption: string;
   mediaUrls: string[];
   mediaKinds?: Array<"image" | "video">;
 }): Promise<InstagramPublishResult> {
-  const { accountId, accessToken, mediaKind, caption, mediaUrls, mediaKinds } = params;
+  const {
+    accountId,
+    accessToken,
+    apiMode = "unified",
+    mediaKind,
+    caption,
+    mediaUrls,
+    mediaKinds,
+  } = params;
 
   if (mediaUrls.length === 0) {
     throw new Error("Instagram requiere al menos una imagen o vídeo con URL accesible");
   }
 
+  const graphBase = resolveGraphBase(apiMode);
   let creationId: string;
 
   if (mediaKind === "image") {
-    creationId = await createMediaContainer(accountId, accessToken, {
+    creationId = await createMediaContainer(graphBase, accountId, accessToken, {
       image_url: mediaUrls[0],
       caption,
     });
-    await waitForContainerReady(creationId, accessToken);
+    await waitForContainerReady(graphBase, creationId, accessToken);
   } else if (mediaKind === "reel") {
-    creationId = await createMediaContainer(accountId, accessToken, {
+    creationId = await createMediaContainer(graphBase, accountId, accessToken, {
       media_type: "REELS",
       video_url: mediaUrls[0],
       caption,
     });
-    await waitForContainerReady(creationId, accessToken);
+    await waitForContainerReady(graphBase, creationId, accessToken);
   } else {
     if (mediaUrls.length < 2 || mediaUrls.length > 10) {
       throw new Error("Un carrusel de Instagram debe tener entre 2 y 10 elementos");
@@ -324,20 +471,20 @@ export async function publishInstagramMedia(params: {
         kind === "video"
           ? { media_type: "VIDEO", video_url: mediaUrls[i], is_carousel_item: "true" }
           : { image_url: mediaUrls[i], is_carousel_item: "true" };
-      const childId = await createMediaContainer(accountId, accessToken, childFields);
-      await waitForContainerReady(childId, accessToken);
+      const childId = await createMediaContainer(graphBase, accountId, accessToken, childFields);
+      await waitForContainerReady(graphBase, childId, accessToken);
       childIds.push(childId);
     }
-    creationId = await createMediaContainer(accountId, accessToken, {
+    creationId = await createMediaContainer(graphBase, accountId, accessToken, {
       media_type: "CAROUSEL",
       children: childIds.join(","),
       caption,
     });
-    await waitForContainerReady(creationId, accessToken);
+    await waitForContainerReady(graphBase, creationId, accessToken);
   }
 
-  const mediaId = await publishContainer(accountId, accessToken, creationId);
-  const permalink = await fetchMediaPermalink(mediaId, accessToken);
+  const mediaId = await publishContainer(graphBase, accountId, accessToken, creationId);
+  const permalink = await fetchMediaPermalink(graphBase, mediaId, accessToken);
   return { creationId, mediaId, permalink };
 }
 

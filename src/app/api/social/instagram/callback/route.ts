@@ -4,9 +4,12 @@ import { encryptSecret, isTokenEncryptionConfigured } from "@/lib/supabase/crypt
 import {
   exchangeCodeForInstagramToken,
   exchangeForLongLivedToken,
+  exchangeUnifiedCodeForToken,
   fetchInstagramProfile,
+  fetchUnifiedInstagramAccounts,
   getInstagramAppConfig,
   INSTAGRAM_SCOPES,
+  UNIFIED_SCOPES,
 } from "@/lib/social/instagram";
 
 function settingsRedirect(origin: string, params: Record<string, string>) {
@@ -99,22 +102,6 @@ export async function GET(request: Request) {
   }
 
   try {
-    const shortToken = await exchangeCodeForInstagramToken({
-      appId: igConfig.appId,
-      appSecret: igConfig.appSecret,
-      redirectUri: stateRow.redirect_uri || igConfig.redirectUri,
-      code,
-    });
-
-    const longToken = await exchangeForLongLivedToken({
-      appSecret: igConfig.appSecret,
-      shortLivedToken: shortToken.accessToken,
-    });
-
-    const profile = await fetchInstagramProfile(longToken.accessToken);
-    const expiresAt = new Date(Date.now() + longToken.expiresIn * 1000).toISOString();
-    const encryptedAccessToken = encryptSecret(longToken.accessToken);
-
     let brandName = "";
     const { data: wsRow } = await auth.supabase
       .from("workspaces")
@@ -138,6 +125,73 @@ export async function GET(request: Request) {
       story: false,
       directMessage: false,
     };
+
+    const redirectUsed = stateRow.redirect_uri || igConfig.redirectUri;
+
+    if (igConfig.mode === "unified") {
+      const tokenRes = await exchangeUnifiedCodeForToken({
+        appId: igConfig.appId,
+        appSecret: igConfig.appSecret,
+        redirectUri: redirectUsed,
+        code,
+      });
+
+      const accounts = await fetchUnifiedInstagramAccounts(tokenRes.accessToken);
+      const encryptedAccessToken = encryptSecret(tokenRes.accessToken);
+      const expiresAt = tokenRes.expiresIn
+        ? new Date(Date.now() + tokenRes.expiresIn * 1000).toISOString()
+        : null;
+
+      const rows = accounts.map((acc) => ({
+        organization_id: auth.organizationId,
+        brand_id: stateRow.brand_id,
+        brand_name: brandName,
+        provider: "instagram",
+        account_id: acc.accountId,
+        account_username: acc.username,
+        account_type: acc.accountType,
+        scopes: [...UNIFIED_SCOPES],
+        capabilities,
+        encrypted_access_token: encryptedAccessToken,
+        token_expires_at: expiresAt,
+        status: "active",
+        last_error: null,
+        connected_by: auth.user.id,
+        updated_at: new Date().toISOString(),
+      }));
+
+      const { error: upsertError } = await auth.supabase
+        .from("social_connections")
+        .upsert(rows, { onConflict: "organization_id,brand_id,provider,account_id" });
+
+      if (upsertError) {
+        return settingsRedirect(origin, {
+          status: "error",
+          reason: `No se pudo guardar la conexión: ${upsertError.message}`,
+        });
+      }
+
+      return settingsRedirect(origin, {
+        status: "connected",
+        username: accounts.map((a) => a.username).join(", "),
+      });
+    }
+
+    const shortToken = await exchangeCodeForInstagramToken({
+      appId: igConfig.appId,
+      appSecret: igConfig.appSecret,
+      redirectUri: redirectUsed,
+      code,
+    });
+
+    const longToken = await exchangeForLongLivedToken({
+      appSecret: igConfig.appSecret,
+      shortLivedToken: shortToken.accessToken,
+    });
+
+    const profile = await fetchInstagramProfile(longToken.accessToken);
+    const expiresAt = new Date(Date.now() + longToken.expiresIn * 1000).toISOString();
+    const encryptedAccessToken = encryptSecret(longToken.accessToken);
 
     const { error: upsertError } = await auth.supabase
       .from("social_connections")

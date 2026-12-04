@@ -75,7 +75,7 @@ export async function POST(request: Request) {
 
   let connQuery = auth.supabase
     .from("social_connections")
-    .select("id, account_id, account_username, encrypted_access_token, status, token_expires_at")
+    .select("id, account_id, account_username, account_type, encrypted_access_token, status, token_expires_at")
     .eq("organization_id", auth.organizationId)
     .eq("brand_id", brandId)
     .eq("provider", "instagram")
@@ -187,9 +187,14 @@ export async function POST(request: Request) {
   }
 
   try {
+    const apiMode =
+      connection.account_type === "BUSINESS_UNIFIED" || process.env.INSTAGRAM_LOGIN_CONFIG_ID
+        ? "unified"
+        : "instagram";
     const published = await publishInstagramMedia({
       accountId: connection.account_id,
       accessToken,
+      apiMode,
       mediaKind,
       caption,
       mediaUrls: resolvedUrls,

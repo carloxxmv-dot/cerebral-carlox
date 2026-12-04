@@ -64,6 +64,7 @@ export async function GET(request: Request) {
     appId: igConfig.appId,
     redirectUri: igConfig.redirectUri,
     state,
+    loginConfigId: igConfig.loginConfigId || undefined,
   });
 
   return NextResponse.redirect(authorizeUrl);
