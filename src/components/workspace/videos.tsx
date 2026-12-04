@@ -43,6 +43,7 @@ import {
   type NotesEditorHandle,
 } from "@/components/videos/notes-editor";
 import { YtPlayer, type YtPlayerHandle } from "@/components/videos/yt-player";
+import { isRemoteSyncEnabled } from "@/lib/supabase/remote";
 import { BoardEditor, createLinkedBoard, type BoardMeta } from "./boards";
 
 const pendingNotes = new Map<string, { doc: VideoNoteNode; text: string }>();
@@ -72,6 +73,8 @@ export default function VideosPage() {
   const [creatingBoard, setCreatingBoard] = useState(false);
   const playerRef = useRef<YtPlayerHandle>(null);
   const notesRef = useRef<NotesEditorHandle>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSyncRef = useRef<SavedVideo[] | null>(null);
   const selected = videos.find((video) => video.id === selectedId);
   const selectedDoc = selected
     ? (pendingNotes.get(selected.id)?.doc ?? notesDocument(selected))
@@ -79,11 +82,12 @@ export default function VideosPage() {
   const marks = selectedDoc ? videoMarks(selectedDoc) : [];
 
   useEffect(() => {
+    let initial: SavedVideo[] = [];
     try {
       rawRef.current = localStorage.getItem(VIDEO_STORAGE_KEY);
-      const saved = decodeVideos(rawRef.current);
-      videosRef.current = saved;
-      setVideos(saved);
+      initial = decodeVideos(rawRef.current);
+      videosRef.current = initial;
+      setVideos(initial);
     } catch {
       setBlocked(true);
       setError(
@@ -91,6 +95,60 @@ export default function VideosPage() {
       );
     }
     setReady(true);
+
+    if (!isRemoteSyncEnabled()) return;
+    let active = true;
+    void fetch("/api/workspace/videos")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("No se pudieron cargar los vídeos desde Supabase.");
+        const data = (await res.json()) as { videos?: SavedVideo[] };
+        if (!active) return;
+        const remote = data.videos ?? [];
+        if (remote.length > 0) {
+          const raw = JSON.stringify(decodeVideos(JSON.stringify(remote)));
+          localStorage.setItem(VIDEO_STORAGE_KEY, raw);
+          rawRef.current = raw;
+          const saved = decodeVideos(raw);
+          videosRef.current = saved;
+          setVideos(saved);
+          setBlocked(false);
+          setError(null);
+        } else if (initial.length > 0) {
+          await fetch("/api/workspace/videos", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ videos: initial }),
+          });
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Error al sincronizar vídeos.");
+        }
+      });
+
+    const flush = () => {
+      if (!pendingSyncRef.current) return;
+      const payload = pendingSyncRef.current;
+      pendingSyncRef.current = null;
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      void fetch("/api/workspace/videos", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ videos: payload }),
+        keepalive: true,
+      }).catch((err: unknown) => {
+        console.warn("Error al sincronizar vídeos al salir:", err);
+      });
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      active = false;
+      window.removeEventListener("pagehide", flush);
+    };
   }, []);
 
   useEffect(() => {
@@ -112,6 +170,28 @@ export default function VideosPage() {
       videosRef.current = saved;
       setVideos(saved);
       setError(null);
+      if (isRemoteSyncEnabled()) {
+        pendingSyncRef.current = saved;
+        if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = setTimeout(() => {
+          const payload = pendingSyncRef.current;
+          pendingSyncRef.current = null;
+          syncTimerRef.current = null;
+          if (!payload) return;
+          void fetch("/api/workspace/videos", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ videos: payload }),
+          }).then(async (res) => {
+            if (!res.ok) {
+              const errData = (await res.json().catch(() => ({}))) as { error?: string };
+              setError(errData.error || "No se pudo guardar la biblioteca en Supabase.");
+            }
+          }).catch((err: unknown) => {
+            setError(err instanceof Error ? err.message : "Error de red al guardar en Supabase.");
+          });
+        }, 300);
+      }
       return true;
     } catch (reason) {
       setError(

@@ -12,6 +12,7 @@ import {
 import { Button, PageHeader, askConfirm, askText } from "@/components/bc";
 import { readLocal, writeLocal, deleteLocal } from "@/lib/local/media";
 import { download } from "@/lib/local/store";
+import { isRemoteSyncEnabled } from "@/lib/supabase/remote";
 import { Empty, ErrorMessage } from "./ui";
 import type {
   ExcalidrawInitialDataState,
@@ -31,10 +32,75 @@ export type { BoardMeta } from "@/lib/boards/store";
 const storage: BoardStorage = {
   getIndex: () => localStorage.getItem(BOARD_INDEX_KEY),
   setIndex: value => localStorage.setItem(BOARD_INDEX_KEY, value),
-  readScene: id => readLocal("boards", id),
-  writeScene: (id, scene) => writeLocal("boards", id, scene),
-  deleteScene: id => deleteLocal("boards", id),
+  readScene: async (id) => {
+    const local = await readLocal<BoardScene>("boards", id);
+    if (local !== undefined || !isRemoteSyncEnabled()) return local;
+    const res = await fetch(`/api/workspace/boards/${encodeURIComponent(id)}`);
+    if (!res.ok) return undefined;
+    const data = (await res.json()) as { scene?: BoardScene };
+    if (data.scene !== undefined) {
+      await writeLocal("boards", id, data.scene);
+    }
+    return data.scene;
+  },
+  writeScene: async (id, scene) => {
+    await writeLocal("boards", id, scene);
+    if (!isRemoteSyncEnabled()) return;
+    const res = await fetch(`/api/workspace/boards/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scene }),
+    });
+    if (res.status === 404) {
+      const meta = readBoardIndex(storage).find((item) => item.id === id);
+      const createRes = await fetch("/api/workspace/boards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          title: meta?.title || "Pizarra sin título",
+          scene,
+        }),
+      });
+      if (!createRes.ok) {
+        throw new Error("No se pudo guardar la pizarra en Supabase.");
+      }
+      return;
+    }
+    if (!res.ok) {
+      throw new Error("No se pudo guardar la pizarra en Supabase.");
+    }
+  },
+  deleteScene: async (id) => {
+    await deleteLocal("boards", id);
+    if (!isRemoteSyncEnabled()) return;
+    const res = await fetch(`/api/workspace/boards/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      throw new Error("No se pudo eliminar la pizarra de Supabase.");
+    }
+  },
 };
+
+async function createSyncedBoard(
+  id: string,
+  title: string,
+  scene: BoardScene = { elements: [], appState: {}, files: {} },
+): Promise<BoardMeta> {
+  const board = await createStoredBoard(storage, id, title, scene);
+  if (isRemoteSyncEnabled()) {
+    const res = await fetch("/api/workspace/boards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: board.id, title: board.title, scene }),
+    });
+    if (!res.ok) {
+      throw new Error("No se pudo registrar la pizarra en Supabase.");
+    }
+  }
+  return board;
+}
 const BOARD_UI_OPTIONS = {
   canvasActions: {
     loadScene: true,
@@ -67,12 +133,12 @@ export function BoardEditor({
   const queue = useRef<ReturnType<typeof createSceneSaveQueue> | null>(null);
   if (!queue.current) queue.current = createSceneSaveQueue(scene => {
     if (!readIndex().some(item => item.id === board.id)) throw new Error("La pizarra ya no está en el índice. Exporta la edición para conservarla.");
-    return writeLocal("boards", board.id, scene);
+    return storage.writeScene(board.id, scene);
   }, (done, failure) => { setSaved(done); if (failure || !titleDirty.current) setError(failure); });
   useEffect(() => {
     let active = true;
     ready.current = false;
-    void readLocal<BoardScene>("boards", board.id)
+    void storage.readScene(board.id)
       .then((scene) => {
         if (!active) return;
         rawScene.current = scene;
@@ -118,17 +184,28 @@ export function BoardEditor({
       if (!ready.current) { onBack(); return; }
       await queue.current?.flush();
       const rows = readIndex();
+      const finalTitle = title.trim() || "Pizarra sin título";
       writeIndex(
         rows.map((b) =>
           b.id === board.id
             ? {
                 ...b,
-                title: title.trim() || "Pizarra sin título",
+                title: finalTitle,
                 updatedAt: new Date().toISOString(),
               }
             : b,
         ),
       );
+      if (isRemoteSyncEnabled()) {
+        const res = await fetch(`/api/workspace/boards/${encodeURIComponent(board.id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: finalTitle }),
+        });
+        if (!res.ok) {
+          throw new Error("No se pudo guardar el título en Supabase.");
+        }
+      }
       titleDirty.current = false;
       onBack();
     } catch (e) {
@@ -168,7 +245,7 @@ export function BoardEditor({
           }}
         />
         <span className="cc-muted text-sm" role="status">
-          {error ? "Error al guardar" : !initial ? "Cargando…" : saved ? "Guardado local" : "Guardando…"}
+          {error ? "Error al guardar" : !initial ? "Cargando…" : saved ? (isRemoteSyncEnabled() ? "Guardado en Supabase" : "Guardado local") : "Guardando…"}
         </span>
         <Button
           leading={<Download size={16} />}
@@ -224,7 +301,45 @@ export default function BoardsPage() {
       setError((error as Error).message);
     }
   };
-  useEffect(refresh, []);
+  useEffect(() => {
+    refresh();
+    if (!isRemoteSyncEnabled()) return;
+    let active = true;
+    void fetch("/api/workspace/boards")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("No se pudieron cargar las pizarras desde Supabase.");
+        const data = (await res.json()) as { boards?: BoardMeta[] };
+        if (!active) return;
+        const remote = data.boards ?? [];
+        const local = readIndex();
+        const merged = remote.length > 0 ? remote : local;
+        if (remote.length === 0 && local.length > 0) {
+          for (const item of local) {
+            const scene = await readLocal<BoardScene>("boards", item.id);
+            await fetch("/api/workspace/boards", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                id: item.id,
+                title: item.title,
+                scene: scene ?? { elements: [], appState: {}, files: {} },
+              }),
+            });
+          }
+        } else {
+          writeIndex(merged);
+        }
+        if (active) refresh();
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Error al sincronizar pizarras.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const create = async () => {
     if (blocked) return;
     const title = await askText({
@@ -234,7 +349,7 @@ export default function BoardsPage() {
     });
     if (title === null) return;
     try {
-      const b = await createStoredBoard(storage, crypto.randomUUID(), title);
+      const b = await createSyncedBoard(crypto.randomUUID(), title);
       refresh();
       setActive(b);
     } catch (e) {
@@ -329,7 +444,7 @@ export default function BoardsPage() {
             const value = JSON.parse(await f.text());
             if (!value || value.type !== "excalidraw") throw new Error("Selecciona un archivo Excalidraw válido.");
             const scene = parseBoardScene(value);
-            const b = await createStoredBoard(storage, crypto.randomUUID(), f.name.replace(/\.[^.]+$/, ""), scene);
+            const b = await createSyncedBoard(crypto.randomUUID(), f.name.replace(/\.[^.]+$/, ""), scene);
             refresh();
             setActive(b);
           } catch (ex) {
@@ -356,5 +471,5 @@ export async function createLinkedBoard(
   id: string,
   title: string,
 ): Promise<BoardMeta> {
-  return createStoredBoard(storage, id, title);
+  return createSyncedBoard(id, title);
 }

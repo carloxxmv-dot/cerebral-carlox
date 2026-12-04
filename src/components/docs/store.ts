@@ -1,3 +1,4 @@
+import { isRemoteSyncEnabled } from "@/lib/supabase/remote";
 import { validateDocContent } from "./content";
 import { buildExcerpt, buildPreview, sanitizeHtml } from "./html";
 
@@ -171,30 +172,71 @@ export async function listDocs(): Promise<{
   docs: DocMeta[];
   mode: StorageMode;
 }> {
-  return { docs: localList(), mode: "local" };
+  if (!isRemoteSyncEnabled()) {
+    return { docs: localList(), mode: "local" };
+  }
+  const res = await fetch("/api/workspace/documents");
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new HttpError(
+      payload.error || "No se pudieron cargar los documentos.",
+      res.status,
+    );
+  }
+  const data = (await res.json()) as { docs: DocMeta[] };
+  return { docs: data.docs ?? [], mode: "remote" };
 }
 export async function loadDoc(id: string): Promise<DocFull> {
-  const doc = localLoad(id);
-  if (!doc)
-    throw new HttpError("Este documento no existe en este navegador.", 404);
-  return doc;
+  if (!isRemoteSyncEnabled() || isLocalDocId(id)) {
+    const doc = localLoad(id);
+    if (!doc)
+      throw new HttpError("Este documento no existe en este navegador.", 404);
+    return doc;
+  }
+  const res = await fetch(`/api/workspace/documents/${encodeURIComponent(id)}`);
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new HttpError(
+      payload.error || "No se pudo cargar el documento.",
+      res.status,
+    );
+  }
+  const data = (await res.json()) as { doc: DocFull };
+  return data.doc;
 }
 export async function saveDoc(
   id: string,
   patch: DocPatch,
-  _opts?: { keepalive?: boolean },
+  opts?: { keepalive?: boolean },
 ): Promise<string> {
-  const cur = await loadDoc(id);
-  const next = {
-    ...cur,
-    ...patch,
-    content: validateDocContent(patch.content ?? cur.content),
-    html: sanitizeHtml(patch.html ?? cur.html),
-    updatedAt: new Date().toISOString(),
-  };
-  if (!localWrite(next))
-    throw new HttpError("No queda espacio para guardar el documento.", 507);
-  return next.updatedAt;
+  if (!isRemoteSyncEnabled() || isLocalDocId(id)) {
+    const cur = await loadDoc(id);
+    const next = {
+      ...cur,
+      ...patch,
+      content: validateDocContent(patch.content ?? cur.content),
+      html: sanitizeHtml(patch.html ?? cur.html),
+      updatedAt: new Date().toISOString(),
+    };
+    if (!localWrite(next))
+      throw new HttpError("No queda espacio para guardar el documento.", 507);
+    return next.updatedAt;
+  }
+  const res = await fetch(`/api/workspace/documents/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+    keepalive: opts?.keepalive,
+  });
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new HttpError(
+      payload.error || "No se pudo guardar el documento.",
+      res.status,
+    );
+  }
+  const data = (await res.json()) as { updatedAt: string };
+  return data.updatedAt;
 }
 export async function createDoc(init?: {
   title?: string;
@@ -202,21 +244,50 @@ export async function createDoc(init?: {
   html?: string;
   wordCount?: number;
 }): Promise<DocMeta> {
-  const now = new Date().toISOString();
-  const doc: DocFull = {
-    id: newLocalId(),
-    title: init?.title?.trim() || DEFAULT_DOC_TITLE,
-    content: validateDocContent(init?.content ?? EMPTY_CONTENT),
-    html: sanitizeHtml(init?.html ?? ""),
-    wordCount: init?.wordCount ?? 0,
-    favorite: false,
-    createdAt: now,
-    updatedAt: now,
-  };
-  if (!localWrite(doc)) throw new Error("No se pudo guardar el documento.");
-  return toMeta(doc);
+  if (!isRemoteSyncEnabled()) {
+    const now = new Date().toISOString();
+    const doc: DocFull = {
+      id: newLocalId(),
+      title: init?.title?.trim() || DEFAULT_DOC_TITLE,
+      content: validateDocContent(init?.content ?? EMPTY_CONTENT),
+      html: sanitizeHtml(init?.html ?? ""),
+      wordCount: init?.wordCount ?? 0,
+      favorite: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (!localWrite(doc)) throw new Error("No se pudo guardar el documento.");
+    return toMeta(doc);
+  }
+  const res = await fetch("/api/workspace/documents", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(init ?? {}),
+  });
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new HttpError(
+      payload.error || "No se pudo crear el documento.",
+      res.status,
+    );
+  }
+  const data = (await res.json()) as { doc: DocMeta };
+  return data.doc;
 }
 export async function deleteDoc(id: string) {
   clearBackup(id);
-  localDelete(id);
+  if (!isRemoteSyncEnabled() || isLocalDocId(id)) {
+    localDelete(id);
+    return;
+  }
+  const res = await fetch(`/api/workspace/documents/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new HttpError(
+      payload.error || "No se pudo eliminar el documento.",
+      res.status,
+    );
+  }
 }

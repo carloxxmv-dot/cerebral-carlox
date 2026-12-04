@@ -10,6 +10,7 @@ import {
   downloadPdf,
   listPdfs,
   loadPdf,
+  syncPdfsFromRemote,
   updatePdf,
 } from "@/lib/documents/store";
 import { PDF_INDEX_KEY, type PdfMeta } from "@/lib/documents/types";
@@ -50,6 +51,15 @@ export default function PdfLibrary() {
   useEffect(() => {
     alive.current = true;
     refresh();
+    void syncPdfsFromRemote().catch((err: unknown) => {
+      if (alive.current) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "No se pudo sincronizar la biblioteca PDF.",
+        );
+      }
+    });
     const onStorage = (event: StorageEvent) => {
       if (event.key === PDF_INDEX_KEY || event.key === null) refresh();
     };
