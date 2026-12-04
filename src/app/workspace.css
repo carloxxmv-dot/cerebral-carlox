@@ -988,3 +988,24 @@ textarea.cc-input {
 .cc-feed-order button:disabled { opacity: .35; cursor: default; }
 .cc-feed-grid > div { min-width: 0; }
 .cc-feed-grid .cc-feed-tile { width: 100%; }
+
+.cc-auth-shell {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--surface-canvas);
+  color: var(--text-main);
+}
+.cc-auth-card {
+  width: min(440px, 100%);
+  border: 1px solid var(--border-dark);
+}
+.cc-auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cc-auth-brain {
+  color: var(--text-main);
+}

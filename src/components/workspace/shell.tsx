@@ -27,6 +27,7 @@ import {
   Plus,
 } from "lucide-react";
 import { DialogHost } from "@/components/bc";
+import { AuthProvider, useAuthSession } from "./auth-context";
 import {
   updateWorkspace,
   useWorkspace,
@@ -62,9 +63,19 @@ const standalone = [
   ["/videos/youtube", "YouTube", Youtube],
 ] as const;
 export default function Shell({ children }: { children: ReactNode }) {
+  return (
+    <AuthProvider>
+      <ShellInner>{children}</ShellInner>
+    </AuthProvider>
+  );
+}
+
+function ShellInner({ children }: { children: ReactNode }) {
   const path = usePathname(),
     w = useWorkspace(),
-    error = useStorageError();
+    error = useStorageError(),
+    { user, configured } = useAuthSession();
+  const isAuthPage = path === "/login" || path.startsWith("/auth");
   const [open, setOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
@@ -123,6 +134,15 @@ export default function Shell({ children }: { children: ReactNode }) {
       previous?.focus();
     };
   }, [mobile, open]);
+
+  if (isAuthPage) {
+    return (
+      <>
+        <main id="contenido">{children}</main>
+        <DialogHost />
+      </>
+    );
+  }
 
   return (
     <>
@@ -214,11 +234,11 @@ export default function Shell({ children }: { children: ReactNode }) {
           </button>
           <Link href="/ajustes" className="cc-account">
             <span className="cc-avatar">
-              {w.displayName.slice(0, 1).toUpperCase() || "C"}
+              {(w.displayName || user?.email || "C").slice(0, 1).toUpperCase()}
             </span>
             <span>
               {w.displayName || "Tu cuenta"}
-              <small>Espacio local</small>
+              <small>{user?.email || "Espacio local"}</small>
             </span>
             <Settings size={17} />
           </Link>
@@ -267,7 +287,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           </Link>
           <span className="cc-local">
             <span />
-            Local
+            {user ? "Conectado" : configured ? "Sin sesión" : "Local"}
           </span>
         </header>
         <main id="contenido" className="cc-content">

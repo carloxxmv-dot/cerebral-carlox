@@ -1,7 +1,10 @@
 "use client";
 import { useRef, useState } from "react";
-import { Plus, Trash2, Download, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Plus, Trash2, Download, Upload, LogOut, KeyRound } from "lucide-react";
 import { Button, PageHeader, askConfirm } from "@/components/bc";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useAuthSession } from "./auth-context";
 import {
   DEFAULT_BRAND_COLOR,
   parseWorkspace,
@@ -19,11 +22,14 @@ import {
 } from "@/lib/local/store";
 import { Empty, ErrorMessage, Field, Modal, Notice } from "./ui";
 export default function SettingsPage() {
-  const w = useWorkspace(),
+  const router = useRouter(),
+    { user, configured } = useAuthSession(),
+    w = useWorkspace(),
     [brand, setBrand] = useState<Brand | null>(null),
     [error, setError] = useState(""),
     [name, setName] = useState<string | null>(null),
-    [saved, setSaved] = useState("");
+    [saved, setSaved] = useState(""),
+    [signingOut, setSigningOut] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const demoCount = [
     ...w.agents,
@@ -97,18 +103,57 @@ export default function SettingsPage() {
         <section className="cc-panel">
           <h2>Conexiones</h2>
           <div className="cc-list-item">
-            <span>Cuenta y base de datos</span>
-            <span className="cc-badge">Sin conectar</span>
+            <div>
+              <span>Cuenta y base de datos</span>
+              {user?.email && <p className="cc-muted text-sm">{user.email}</p>}
+            </div>
+            <span className="cc-badge">
+              {user ? "Conectada" : configured ? "Sin sesión" : "Sin conectar"}
+            </span>
           </div>
           <div className="cc-list-item">
             <span>Redes sociales</span>
             <span className="cc-badge">Sin conectar</span>
           </div>
-          <p className="cc-muted text-sm mt-4">
-            La instalación local no tiene autenticación. La guía de continuidad
-            del repositorio describe la conexión de tus cuentas y tu base de
-            datos.
-          </p>
+          {user ? (
+            <div className="cc-actions mt-4">
+              <Button
+                variant="outline"
+                size="sm"
+                leading={<KeyRound size={15} />}
+                onClick={() => router.push("/auth/nueva-clave")}
+              >
+                Cambiar contraseña
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                loading={signingOut}
+                leading={<LogOut size={15} />}
+                onClick={async () => {
+                  const supabase = createSupabaseBrowserClient();
+                  if (!supabase) return;
+                  setSigningOut(true);
+                  const { error: signOutError } = await supabase.auth.signOut();
+                  if (signOutError) {
+                    setError(signOutError.message);
+                    setSigningOut(false);
+                    return;
+                  }
+                  router.push("/login");
+                  router.refresh();
+                }}
+              >
+                Cerrar sesión
+              </Button>
+            </div>
+          ) : (
+            <p className="cc-muted text-sm mt-4">
+              {configured
+                ? "Inicia sesión para gestionar tu cuenta."
+                : "La instalación local no tiene autenticación. La guía de continuidad del repositorio describe la conexión de tus cuentas y tu base de datos."}
+            </p>
+          )}
         </section>
       </div>
       <section className="cc-section">

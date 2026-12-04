@@ -20,8 +20,8 @@ export async function createSupabaseServerClient() {
           cookiesToSet.forEach(({ name, value, options }) => {
             cookieStore.set(name, value, options);
           });
-        } catch {
-          // Server Component read-only context; middleware refreshes session cookies.
+        } catch (error) {
+          console.warn("No se pudieron actualizar las cookies de sesión en este contexto.", error);
         }
       },
     },
