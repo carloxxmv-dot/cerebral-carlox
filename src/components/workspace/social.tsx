@@ -29,6 +29,10 @@ import {
 } from "@/lib/local/model";
 import { download, updateWorkspace, useWorkspace } from "@/lib/local/store";
 import { readLocal, saveMedia, type LocalMedia } from "@/lib/local/media";
+import {
+  localDateTimeToUtcIso,
+  resolveInstagramMediaKind,
+} from "@/lib/social/schedule";
 import { useBrandClock } from "./use-brand-clock";
 import { WeekView } from "./calendar-week";
 import { calendarEntry } from "./calendar-adapter";
@@ -167,12 +171,7 @@ export function PostComposer({
     setError("");
     setPublishing(true);
     try {
-      const mediaKind =
-        draft.format === "reel"
-          ? "reel"
-          : draft.format === "carousel" || draft.mediaIds.length > 1
-            ? "carousel"
-            : "image";
+      const mediaKind = resolveInstagramMediaKind(draft.format, draft.mediaIds.length);
       const res = await fetch("/api/social/instagram/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -197,6 +196,68 @@ export function PostComposer({
         ...draft,
         status: "manualPublished",
         publishedUrl: result.permalink || draft.publishedUrl,
+        updatedAt: new Date().toISOString(),
+      };
+      updateWorkspace((d) => ({
+        ...d,
+        posts: [nextPost, ...d.posts.filter((p) => p.id !== draft.id)],
+      }));
+      onSaved?.();
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const scheduleOnInstagram = async () => {
+    if (!activeIg) return;
+    if (!draft.mediaIds.length) {
+      setError("Adjunta al menos una imagen o vídeo antes de programar en Instagram.");
+      return;
+    }
+    if (!draft.scheduledAt) {
+      setError("Selecciona fecha y hora para programar la publicación.");
+      return;
+    }
+    const issue = validatePost({ ...draft, status: "planned" });
+    if (issue) {
+      setError(issue);
+      return;
+    }
+    setError("");
+    setPublishing(true);
+    try {
+      const scheduledFor = localDateTimeToUtcIso(
+        draft.scheduledAt.slice(0, 16),
+        brand?.timezone || "Europe/Madrid",
+      );
+      if (new Date(scheduledFor).getTime() <= Date.now()) {
+        throw new Error("Para programar automáticamente elige una fecha y hora futura.");
+      }
+      const mediaKind = resolveInstagramMediaKind(draft.format, draft.mediaIds.length);
+      const res = await fetch("/api/social/instagram/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          connectionId: activeIg.id,
+          brandId: draft.brandId,
+          postId: draft.id,
+          mediaKind,
+          caption: draft.caption,
+          mediaAssetIds: draft.mediaIds,
+          scheduledFor,
+          idempotencyKey: `sched-${draft.id}-${scheduledFor}`,
+        }),
+      });
+      const result = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(result.error || "No se pudo programar la publicación.");
+      }
+      const nextPost: Post = {
+        ...draft,
+        status: "planned",
         updatedAt: new Date().toISOString(),
       };
       updateWorkspace((d) => ({
@@ -422,15 +483,28 @@ export function PostComposer({
               {busy ? "Guardando archivos…" : "Guardar publicación"}
             </Button>
             {draft.network === "instagram" && activeIg && (
-              <Button
-                type="button"
-                variant="outline"
-                loading={publishing}
-                disabled={busy || publishing || draft.mediaIds.length === 0}
-                onClick={() => void publishNowToInstagram()}
-              >
-                Publicar en Instagram
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  loading={publishing}
+                  disabled={busy || publishing || draft.mediaIds.length === 0}
+                  onClick={() => void publishNowToInstagram()}
+                >
+                  Publicar en Instagram
+                </Button>
+                {draft.scheduledAt && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    loading={publishing}
+                    disabled={busy || publishing || draft.mediaIds.length === 0}
+                    onClick={() => void scheduleOnInstagram()}
+                  >
+                    Programar en Instagram
+                  </Button>
+                )}
+              </>
             )}
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancelar
@@ -499,7 +573,22 @@ export default function SocialPage({
       }>;
       errors: string[];
     }>({ connectedCount: 0, accounts: [], media: [], errors: [] }),
-    [loadingIg, setLoadingIg] = useState(false);
+    [loadingIg, setLoadingIg] = useState(false),
+    [jobs, setJobs] = useState<
+      Array<{
+        id: string;
+        brand_id: string;
+        post_id: string | null;
+        media_kind: string;
+        status: string;
+        scheduled_for: string | null;
+        remote_permalink: string | null;
+        last_error: string | null;
+        published_at: string | null;
+        created_at: string;
+      }>
+    >([]),
+    [runningDue, setRunningDue] = useState(false);
 
   const loadInstagramMedia = useCallback(async () => {
     setLoadingIg(true);
@@ -507,23 +596,64 @@ export default function SocialPage({
       const qs = w.selectedBrandId
         ? `?brandId=${encodeURIComponent(w.selectedBrandId)}`
         : "";
-      const res = await fetch(`/api/social/instagram/media${qs}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as typeof igFeed;
-      setIgFeed({
-        connectedCount: data.connectedCount ?? 0,
-        accounts: Array.isArray(data.accounts) ? data.accounts : [],
-        media: Array.isArray(data.media) ? data.media : [],
-        errors: Array.isArray(data.errors) ? data.errors : [],
-      });
+      const [mediaRes, connRes] = await Promise.all([
+        fetch(`/api/social/instagram/media${qs}`, { cache: "no-store" }),
+        fetch("/api/social/connections", { cache: "no-store" }),
+      ]);
+      if (mediaRes.ok) {
+        const data = (await mediaRes.json()) as typeof igFeed;
+        setIgFeed({
+          connectedCount: data.connectedCount ?? 0,
+          accounts: Array.isArray(data.accounts) ? data.accounts : [],
+          media: Array.isArray(data.media) ? data.media : [],
+          errors: Array.isArray(data.errors) ? data.errors : [],
+        });
+      }
+      if (connRes.ok) {
+        const connData = (await connRes.json()) as { recentJobs?: typeof jobs };
+        const allJobs = Array.isArray(connData.recentJobs) ? connData.recentJobs : [];
+        setJobs(
+          w.selectedBrandId
+            ? allJobs.filter((j) => j.brand_id === w.selectedBrandId)
+            : allJobs,
+        );
+      }
     } catch (err) {
       void err;
     } finally {
       setLoadingIg(false);
     }
   }, [w.selectedBrandId]);
+
+  const runDueJobs = async () => {
+    setRunningDue(true);
+    setError("");
+    try {
+      const res = await fetch("/api/social/instagram/publish-due", { method: "POST" });
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        throw new Error(data.error || "No se pudo ejecutar la cola vencida.");
+      }
+      await loadInstagramMedia();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunningDue(false);
+    }
+  };
+
+  const cancelScheduledJob = async (jobId: string) => {
+    try {
+      const res = await fetch(
+        `/api/social/instagram/schedule?jobId=${encodeURIComponent(jobId)}`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) throw new Error("No se pudo cancelar la programación.");
+      await loadInstagramMedia();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
 
   useEffect(() => {
     void loadInstagramMedia();
@@ -997,6 +1127,61 @@ export default function SocialPage({
               </p>
             )}
           </section>
+          {jobs.length > 0 && (
+            <section className="cc-panel cc-section">
+              <div className="cc-between mb-4">
+                <div>
+                  <h2>Cola programada y envíos</h2>
+                  <p className="cc-muted text-sm">
+                    Publicaciones encoladas para Instagram y estado de los últimos envíos.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={runningDue}
+                  onClick={() => void runDueJobs()}
+                >
+                  Publicar vencidas ahora
+                </Button>
+              </div>
+              {jobs.map((job) => (
+                <div className="cc-list-item" key={job.id}>
+                  <div>
+                    <strong>{job.media_kind.toUpperCase()}</strong>
+                    <p className="cc-muted text-sm">
+                      {job.scheduled_for
+                        ? `Programada para ${new Date(job.scheduled_for).toLocaleString("es-ES")}`
+                        : `Enviada el ${new Date(job.created_at).toLocaleString("es-ES")}`}
+                      {job.last_error ? ` · Error: ${job.last_error}` : ""}
+                    </p>
+                  </div>
+                  <div className="cc-actions">
+                    <span className="cc-badge">{job.status}</span>
+                    {job.remote_permalink && (
+                      <a
+                        href={job.remote_permalink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs underline"
+                      >
+                        Ver en Instagram
+                      </a>
+                    )}
+                    {job.status === "scheduled" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void cancelScheduledJob(job.id)}
+                      >
+                        Cancelar
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
           {table}
         </>
       )}

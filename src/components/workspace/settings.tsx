@@ -49,7 +49,9 @@ export default function SettingsPage() {
     [igEncryptionReady, setIgEncryptionReady] = useState(true),
     [igRedirectUri, setIgRedirectUri] = useState(""),
     [loadingConnections, setLoadingConnections] = useState(false),
-    [connectBrandId, setConnectBrandId] = useState("");
+    [connectBrandId, setConnectBrandId] = useState(""),
+    [socialError, setSocialError] = useState(""),
+    [socialSaved, setSocialSaved] = useState("");
   const file = useRef<HTMLInputElement>(null);
 
   const loadConnections = useCallback(async () => {
@@ -108,14 +110,17 @@ export default function SettingsPage() {
       const username = params.get("username");
       const reason = params.get("reason");
       if (status === "connected") {
-        setSaved(
-          username
-            ? `Instagram conectado correctamente (@${username}).`
-            : "Instagram conectado correctamente.",
-        );
+        const msg = username
+          ? `Instagram conectado correctamente (@${username}).`
+          : "Instagram conectado correctamente.";
+        setSaved(msg);
+        setSocialSaved(msg);
+        setSocialError("");
         void loadConnections();
       } else if (status === "error") {
-        setError(reason || "No se pudo completar la conexión con Instagram.");
+        const errMsg = reason || "No se pudo completar la conexión con Instagram.";
+        setError(errMsg);
+        setSocialError(errMsg);
       }
       window.history.replaceState({}, "", "/ajustes");
     }
@@ -223,6 +228,15 @@ export default function SettingsPage() {
           </div>
           {user && (
             <div className="mt-4 space-y-3 border-t border-[var(--line)] pt-4">
+              {socialError && <ErrorMessage text={socialError} />}
+              {socialSaved && (
+                <Notice>
+                  {socialSaved}{" "}
+                  <Link href="/redes/publicaciones" className="underline">
+                    Ir a Publicaciones
+                  </Link>
+                </Notice>
+              )}
               {w.brands.length > 0 ? (
                 <div className="cc-actions items-end">
                   <div className="flex-1 min-w-[180px]">

@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   const { data: recentJobs } = await auth.supabase
     .from("publish_jobs")
     .select(
-      "id, brand_id, post_id, provider, media_kind, status, remote_media_id, remote_permalink, last_error, published_at, created_at",
+      "id, brand_id, post_id, provider, media_kind, status, scheduled_for, remote_media_id, remote_permalink, last_error, published_at, created_at",
     )
     .eq("organization_id", auth.organizationId)
     .order("created_at", { ascending: false })
