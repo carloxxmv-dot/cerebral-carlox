@@ -1,7 +1,8 @@
 "use client";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, Download, Upload, LogOut, KeyRound } from "lucide-react";
+import { Plus, Trash2, Download, Upload, LogOut, KeyRound, Link2, Unlink } from "lucide-react";
 import { Button, PageHeader, askConfirm } from "@/components/bc";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useAuthSession } from "./auth-context";
@@ -29,8 +30,96 @@ export default function SettingsPage() {
     [error, setError] = useState(""),
     [name, setName] = useState<string | null>(null),
     [saved, setSaved] = useState(""),
-    [signingOut, setSigningOut] = useState(false);
+    [signingOut, setSigningOut] = useState(false),
+    [connections, setConnections] = useState<
+      Array<{
+        id: string;
+        brand_id: string;
+        brand_name: string;
+        provider: string;
+        account_id: string;
+        account_username: string;
+        account_type: string;
+        token_expires_at: string | null;
+        status: string;
+        last_error: string | null;
+      }>
+    >([]),
+    [igConfigured, setIgConfigured] = useState<boolean | null>(null),
+    [igEncryptionReady, setIgEncryptionReady] = useState(true),
+    [igRedirectUri, setIgRedirectUri] = useState(""),
+    [loadingConnections, setLoadingConnections] = useState(false),
+    [connectBrandId, setConnectBrandId] = useState("");
   const file = useRef<HTMLInputElement>(null);
+
+  const loadConnections = useCallback(async () => {
+    setLoadingConnections(true);
+    try {
+      const res = await fetch("/api/social/connections", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        connections?: Array<{
+          id: string;
+          brand_id: string;
+          brand_name: string;
+          provider: string;
+          account_id: string;
+          account_username: string;
+          account_type: string;
+          token_expires_at: string | null;
+          status: string;
+          last_error: string | null;
+        }>;
+        providers?: {
+          instagram?: {
+            configured?: boolean;
+            encryptionConfigured?: boolean;
+            redirectUri?: string;
+          };
+        };
+      };
+      setConnections(Array.isArray(data.connections) ? data.connections : []);
+      setIgConfigured(Boolean(data.providers?.instagram?.configured));
+      setIgEncryptionReady(Boolean(data.providers?.instagram?.encryptionConfigured ?? true));
+      setIgRedirectUri(data.providers?.instagram?.redirectUri ?? "");
+    } catch (err) {
+      void err;
+    } finally {
+      setLoadingConnections(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (w.brands.length > 0 && !connectBrandId) {
+      setConnectBrandId(w.selectedBrandId || w.brands[0].id);
+    }
+  }, [w.brands, w.selectedBrandId, connectBrandId]);
+
+  useEffect(() => {
+    if (!user) return;
+    void loadConnections();
+  }, [user, loadConnections]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("social") === "instagram") {
+      const status = params.get("status");
+      const username = params.get("username");
+      const reason = params.get("reason");
+      if (status === "connected") {
+        setSaved(
+          username
+            ? `Instagram conectado correctamente (@${username}).`
+            : "Instagram conectado correctamente.",
+        );
+        void loadConnections();
+      } else if (status === "error") {
+        setError(reason || "No se pudo completar la conexión con Instagram.");
+      }
+      window.history.replaceState({}, "", "/ajustes");
+    }
+  }, [loadConnections]);
   const demoCount = [
     ...w.agents,
     ...w.skills,
@@ -112,9 +201,137 @@ export default function SettingsPage() {
             </span>
           </div>
           <div className="cc-list-item">
-            <span>Redes sociales</span>
-            <span className="cc-badge">Sin conectar</span>
+            <div>
+              <span>Redes sociales</span>
+              <p className="cc-muted text-sm">
+                {connections.length > 0
+                  ? `${connections.length} cuenta(s) vinculada(s)`
+                  : igConfigured === false
+                    ? "Falta configurar App ID y Secret de Meta en Vercel"
+                    : "Instagram profesional por marca"}
+              </p>
+            </div>
+            <span className="cc-badge">
+              {connections.length > 0
+                ? "Conectada"
+                : igConfigured === false
+                  ? "Pendiente Meta"
+                  : loadingConnections
+                    ? "Cargando…"
+                    : "Sin conectar"}
+            </span>
           </div>
+          {user && (
+            <div className="mt-4 space-y-3 border-t border-[var(--line)] pt-4">
+              {w.brands.length > 0 ? (
+                <div className="cc-actions items-end">
+                  <div className="flex-1 min-w-[180px]">
+                    <Field label="Marca a conectar con Instagram">
+                      <select
+                        className="cc-input"
+                        value={connectBrandId}
+                        onChange={(e) => setConnectBrandId(e.target.value)}
+                      >
+                        {w.brands.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leading={<Link2 size={15} />}
+                    disabled={!connectBrandId || igConfigured === false || !igEncryptionReady}
+                    onClick={() => {
+                      window.location.href = `/api/social/instagram/connect?brandId=${encodeURIComponent(connectBrandId)}`;
+                    }}
+                  >
+                    Conectar Instagram
+                  </Button>
+                </div>
+              ) : (
+                <p className="cc-muted text-sm">
+                  Crea primero una marca abajo en «Marcas y negocios» para poder conectarla a Instagram.
+                </p>
+              )}
+
+              {igConfigured === false && (
+                <p className="cc-muted text-sm">
+                  Configura <code>INSTAGRAM_APP_ID</code> e <code>INSTAGRAM_APP_SECRET</code> en Vercel.
+                  {igRedirectUri ? (
+                    <>
+                      {" "}
+                      Callback OAuth: <code>{igRedirectUri}</code>
+                    </>
+                  ) : null}
+                </p>
+              )}
+
+              {connections.length > 0 && (
+                <div className="space-y-2">
+                  {connections.map((conn) => {
+                    const matchedBrand = w.brands.find((b) => b.id === conn.brand_id);
+                    const expiresLabel = conn.token_expires_at
+                      ? new Date(conn.token_expires_at).toLocaleDateString("es-ES")
+                      : "";
+                    return (
+                      <div className="cc-list-item" key={conn.id}>
+                        <div>
+                          <strong>@{conn.account_username || conn.account_id}</strong>
+                          <p className="cc-muted text-sm">
+                            {matchedBrand?.name || conn.brand_name || "Marca"} · {conn.account_type || "Instagram"}
+                            {expiresLabel ? ` · Renovar antes del ${expiresLabel}` : ""}
+                          </p>
+                        </div>
+                        <div className="cc-actions">
+                          <span className="cc-badge">{conn.status === "active" ? "Activa" : conn.status}</span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            leading={<Unlink size={14} />}
+                            onClick={async () => {
+                              const ok = await askConfirm({
+                                title: `¿Desconectar @${conn.account_username || conn.account_id}?`,
+                                message: "Se revocará y eliminará el token guardado en el servidor para esta marca.",
+                                danger: true,
+                                confirmLabel: "Desconectar",
+                              });
+                              if (!ok) return;
+                              const res = await fetch(`/api/social/connections/${conn.id}`, {
+                                method: "DELETE",
+                              });
+                              if (!res.ok) {
+                                setError("No se pudo desconectar la cuenta.");
+                                return;
+                              }
+                              setSaved("Cuenta desconectada.");
+                              await loadConnections();
+                            }}
+                          >
+                            Desconectar
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <p className="cc-muted text-xs">
+                Legal Meta:{" "}
+                <Link href="/legal/privacidad" className="underline">
+                  Política de privacidad
+                </Link>{" "}
+                ·{" "}
+                <Link href="/legal/eliminacion-datos" className="underline">
+                  Eliminación de datos
+                </Link>
+              </p>
+            </div>
+          )}
           {user ? (
             <div className="cc-actions mt-4">
               <Button

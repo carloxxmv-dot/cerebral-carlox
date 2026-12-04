@@ -122,8 +122,93 @@ export function PostComposer({
       },
   );
   const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [publishing, setPublishing] = useState(false),
+    [igConnections, setIgConnections] = useState<
+      Array<{ id: string; brand_id: string; account_username: string; status: string }>
+    >([]);
   const brand = w.brands.find((b) => b.id === draft.brandId);
+  const activeIg = igConnections.find(
+    (c) => c.brand_id === draft.brandId && c.status === "active",
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/social/connections", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { connections?: typeof igConnections } | null) => {
+        if (active && Array.isArray(data?.connections)) {
+          setIgConnections(data.connections);
+        }
+      })
+      .catch((err) => {
+        void err;
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const publishNowToInstagram = async () => {
+    if (!activeIg) return;
+    if (!draft.mediaIds.length) {
+      setError("Adjunta al menos una imagen o vídeo antes de publicar en Instagram.");
+      return;
+    }
+    const confirmed = await askConfirm({
+      title: `¿Publicar en @${activeIg.account_username}?`,
+      message: "Se enviará inmediatamente esta publicación real a la cuenta profesional de Instagram vinculada.",
+      confirmLabel: "Publicar ahora",
+    });
+    if (!confirmed) return;
+
+    setError("");
+    setPublishing(true);
+    try {
+      const mediaKind =
+        draft.format === "reel"
+          ? "reel"
+          : draft.format === "carousel" || draft.mediaIds.length > 1
+            ? "carousel"
+            : "image";
+      const res = await fetch("/api/social/instagram/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          connectionId: activeIg.id,
+          brandId: draft.brandId,
+          postId: draft.id,
+          mediaKind,
+          caption: draft.caption,
+          mediaAssetIds: draft.mediaIds,
+          idempotencyKey: `${draft.id}-${draft.updatedAt || draft.createdAt}`,
+        }),
+      });
+      const result = (await res.json()) as {
+        error?: string;
+        permalink?: string | null;
+      };
+      if (!res.ok) {
+        throw new Error(result.error || "No se pudo publicar en Instagram.");
+      }
+      const nextPost: Post = {
+        ...draft,
+        status: "manualPublished",
+        publishedUrl: result.permalink || draft.publishedUrl,
+        updatedAt: new Date().toISOString(),
+      };
+      updateWorkspace((d) => ({
+        ...d,
+        posts: [nextPost, ...d.posts.filter((p) => p.id !== draft.id)],
+      }));
+      onSaved?.();
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPublishing(false);
+    }
+  };
   const change = <K extends keyof Post>(key: K, value: Post[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
   const save = () => {
@@ -152,9 +237,19 @@ export function PostComposer({
       onClose={onClose}
       wide
     >
-      <Notice>
-        Planificación local. Las cuentas sociales todavía no están conectadas.
-      </Notice>
+      {draft.network === "instagram" && activeIg ? (
+        <Notice>
+          Instagram conectado para {brand?.name || "esta marca"} (@{activeIg.account_username}).
+        </Notice>
+      ) : (
+        <Notice>
+          Planificación local.{" "}
+          <Link href="/ajustes" onClick={onClose} className="underline">
+            Conecta Instagram en Ajustes
+          </Link>{" "}
+          para publicar directamente.
+        </Notice>
+      )}
       <div className="cc-composer-grid">
         <form
           className="cc-form"
@@ -320,10 +415,21 @@ export function PostComposer({
             <Button
               variant="primary"
               type="submit"
-              disabled={busy || !w.brands.length}
+              disabled={busy || publishing || !w.brands.length}
             >
               {busy ? "Guardando archivos…" : "Guardar publicación"}
             </Button>
+            {draft.network === "instagram" && activeIg && (
+              <Button
+                type="button"
+                variant="outline"
+                loading={publishing}
+                disabled={busy || publishing || draft.mediaIds.length === 0}
+                onClick={() => void publishNowToInstagram()}
+              >
+                Publicar en Instagram
+              </Button>
+            )}
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancelar
             </Button>

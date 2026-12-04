@@ -2,7 +2,13 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseConfig } from "./config";
 
-const PUBLIC_PATHS = ["/login", "/auth", "/api/health"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/auth",
+  "/legal",
+  "/api/health",
+  "/api/social/instagram/data-deletion",
+];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some(

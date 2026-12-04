@@ -75,7 +75,10 @@ function ShellInner({ children }: { children: ReactNode }) {
     w = useWorkspace(),
     error = useStorageError(),
     { user, configured } = useAuthSession();
-  const isAuthPage = path === "/login" || path.startsWith("/auth");
+  const isAuthPage =
+    path === "/login" ||
+    path.startsWith("/auth") ||
+    path.startsWith("/legal");
   const [open, setOpen] = useState(false);
   const [mobile, setMobile] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
