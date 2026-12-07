@@ -6,13 +6,16 @@ export const META_GRAPH_VERSION = "v25.0";
 export const INSTAGRAM_SCOPES = [
   "instagram_business_basic",
   "instagram_business_content_publish",
+  "instagram_business_manage_insights",
 ] as const;
 
 export const UNIFIED_SCOPES = [
   "instagram_basic",
   "instagram_content_publish",
   "instagram_manage_comments",
+  "instagram_manage_insights",
   "instagram_manage_messages",
+  "pages_read_engagement",
 ] as const;
 
 export interface InstagramAppConfig {
@@ -40,6 +43,39 @@ export interface InstagramAccountDetails {
   profilePictureUrl: string | null;
 }
 
+export interface InstagramMediaInsights {
+  views: number | null;
+  reach: number | null;
+  saved: number | null;
+  shares: number | null;
+  totalInteractions: number | null;
+  avgWatchTimeMs: number | null;
+  totalWatchTimeMs: number | null;
+  error?: string | null;
+}
+
+export interface InstagramDailyInsightPoint {
+  date: string;
+  reach: number | null;
+  views: number | null;
+  follows: number | null;
+}
+
+export interface InstagramAccountInsights {
+  since: string;
+  until: string;
+  reach: number | null;
+  views: number | null;
+  totalInteractions: number | null;
+  accountsEngaged: number | null;
+  profileViews: number | null;
+  profileLinksTaps: number | null;
+  follows: number | null;
+  dailySeries: InstagramDailyInsightPoint[];
+  permissionMissing?: boolean;
+  warning?: string | null;
+}
+
 export interface InstagramMediaItem {
   id: string;
   caption: string;
@@ -51,6 +87,7 @@ export interface InstagramMediaItem {
   timestamp: string;
   likeCount: number | null;
   commentsCount: number | null;
+  insights?: InstagramMediaInsights;
 }
 
 export interface InstagramPublishResult {
@@ -511,6 +548,420 @@ export async function fetchInstagramRecentMedia(params: {
     likeCount: typeof item.like_count === "number" ? item.like_count : null,
     commentsCount: typeof item.comments_count === "number" ? item.comments_count : null,
   }));
+}
+
+export function isInsightsPermissionError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("instagram_manage_insights") ||
+    lower.includes("instagram_business_manage_insights") ||
+    lower.includes("does not have permission") ||
+    lower.includes("(#10)") ||
+    lower.includes("(#200)") ||
+    lower.includes("missing permissions") ||
+    lower.includes("not authorized") ||
+    lower.includes("requires capability")
+  );
+}
+
+function toNumericInsightValue(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return raw;
+  }
+  if (raw && typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj.value === "number" && Number.isFinite(obj.value)) {
+      return obj.value;
+    }
+  }
+  return null;
+}
+
+function readInsightTotalValue(entry: Record<string, unknown>): number | null {
+  const direct = toNumericInsightValue(entry.total_value);
+  if (direct !== null) return direct;
+  if (Array.isArray(entry.values) && entry.values.length > 0) {
+    let sum = 0;
+    let sawNumber = false;
+    for (const point of entry.values) {
+      const val = toNumericInsightValue(point);
+      if (val !== null) {
+        sum += val;
+        sawNumber = true;
+      }
+    }
+    return sawNumber ? sum : null;
+  }
+  return null;
+}
+
+export function parseMediaInsightsEntries(entries: unknown): InstagramMediaInsights {
+  const result: InstagramMediaInsights = {
+    views: null,
+    reach: null,
+    saved: null,
+    shares: null,
+    totalInteractions: null,
+    avgWatchTimeMs: null,
+    totalWatchTimeMs: null,
+  };
+  if (!Array.isArray(entries)) return result;
+
+  for (const rawEntry of entries) {
+    if (!rawEntry || typeof rawEntry !== "object") continue;
+    const entry = rawEntry as Record<string, unknown>;
+    const name = typeof entry.name === "string" ? entry.name : "";
+    const val = readInsightTotalValue(entry);
+    if (val === null) continue;
+
+    if (name === "views" || (name === "plays" && result.views === null)) {
+      result.views = val;
+    } else if (name === "reach") {
+      result.reach = val;
+    } else if (name === "saved") {
+      result.saved = val;
+    } else if (name === "shares") {
+      result.shares = val;
+    } else if (name === "total_interactions") {
+      result.totalInteractions = val;
+    } else if (name === "ig_reels_avg_watch_time") {
+      result.avgWatchTimeMs = val;
+    } else if (name === "ig_reels_video_view_total_time") {
+      result.totalWatchTimeMs = val;
+    }
+  }
+  return result;
+}
+
+function resolveDateRange(sinceRaw?: string | null, untilRaw?: string | null): {
+  sinceDate: string;
+  untilDate: string;
+  sinceUnix: number;
+  untilUnix: number;
+  clampedWarning: string | null;
+} {
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  const parseDay = (raw: string | null | undefined, fallback: Date): Date => {
+    if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+      const d = new Date(`${raw.trim()}T00:00:00.000Z`);
+      if (!Number.isNaN(d.getTime())) return d;
+    }
+    return fallback;
+  };
+
+  let untilD = parseDay(untilRaw, new Date(`${todayStr}T00:00:00.000Z`));
+  const maxDefaultSince = new Date(untilD.getTime() - 27 * 86_400_000);
+  let sinceD = parseDay(sinceRaw, maxDefaultSince);
+
+  if (sinceD.getTime() > untilD.getTime()) {
+    const tmp = sinceD;
+    sinceD = untilD;
+    untilD = tmp;
+  }
+
+  let clampedWarning: string | null = null;
+  const maxSpanMs = 29 * 86_400_000;
+  if (untilD.getTime() - sinceD.getTime() > maxSpanMs) {
+    sinceD = new Date(untilD.getTime() - maxSpanMs);
+    clampedWarning = "Meta limita la consulta diaria de insights a un máximo de 30 días por ventana.";
+  }
+
+  const sinceUnix = Math.floor(sinceD.getTime() / 1000);
+  const untilUnix = Math.floor((untilD.getTime() + 86_399_000) / 1000);
+  return {
+    sinceDate: sinceD.toISOString().slice(0, 10),
+    untilDate: untilD.toISOString().slice(0, 10),
+    sinceUnix,
+    untilUnix,
+    clampedWarning,
+  };
+}
+
+async function queryInsightsNode(params: {
+  graphBase: string;
+  nodeId: string;
+  accessToken: string;
+  metrics: string[];
+  extraParams?: Record<string, string>;
+}): Promise<{ ok: boolean; entries: Array<Record<string, unknown>>; error: string | null }> {
+  const url = new URL(`${params.graphBase}/${encodeURIComponent(params.nodeId)}/insights`);
+  url.searchParams.set("metric", params.metrics.join(","));
+  for (const [k, v] of Object.entries(params.extraParams ?? {})) {
+    url.searchParams.set(k, v);
+  }
+  url.searchParams.set("access_token", params.accessToken);
+  const res = await safeMetaGet(url);
+  if (!res.ok) {
+    return {
+      ok: false,
+      entries: [],
+      error: extractMetaError(res.data, "No se pudieron obtener estadísticas de Instagram"),
+    };
+  }
+  return {
+    ok: true,
+    entries: Array.isArray(res.data.data) ? (res.data.data as Array<Record<string, unknown>>) : [],
+    error: null,
+  };
+}
+
+export async function fetchInstagramAccountInsights(params: {
+  accountId: string;
+  accessToken: string;
+  apiMode?: "unified" | "instagram";
+  since?: string | null;
+  until?: string | null;
+}): Promise<InstagramAccountInsights> {
+  const graphBase = resolveGraphBase(params.apiMode ?? "unified");
+  const range = resolveDateRange(params.since, params.until);
+  const summary: InstagramAccountInsights = {
+    since: range.sinceDate,
+    until: range.untilDate,
+    reach: null,
+    views: null,
+    totalInteractions: null,
+    accountsEngaged: null,
+    profileViews: null,
+    profileLinksTaps: null,
+    follows: null,
+    dailySeries: [],
+    permissionMissing: false,
+    warning: range.clampedWarning,
+  };
+
+  const windowParams = {
+    period: "day",
+    since: String(range.sinceUnix),
+    until: String(range.untilUnix),
+  };
+
+  const totalMetricCandidates = [
+    "reach",
+    "views",
+    "total_interactions",
+    "accounts_engaged",
+    "profile_views",
+    "profile_links_taps",
+    "follows_and_unfollows",
+  ];
+
+  let totalEntries: Array<Record<string, unknown>> = [];
+  const batchTotals = await queryInsightsNode({
+    graphBase,
+    nodeId: params.accountId,
+    accessToken: params.accessToken,
+    metrics: totalMetricCandidates,
+    extraParams: { ...windowParams, metric_type: "total_value" },
+  });
+
+  if (batchTotals.ok) {
+    totalEntries = batchTotals.entries;
+  } else if (batchTotals.error && isInsightsPermissionError(batchTotals.error)) {
+    summary.permissionMissing = true;
+    summary.warning = batchTotals.error;
+    return summary;
+  } else {
+    const settled = await Promise.all(
+      totalMetricCandidates.map((metric) =>
+        queryInsightsNode({
+          graphBase,
+          nodeId: params.accountId,
+          accessToken: params.accessToken,
+          metrics: [metric],
+          extraParams: { ...windowParams, metric_type: "total_value" },
+        }),
+      ),
+    );
+    for (const item of settled) {
+      if (item.ok) {
+        totalEntries.push(...item.entries);
+      } else if (item.error && isInsightsPermissionError(item.error)) {
+        summary.permissionMissing = true;
+        summary.warning = item.error;
+        return summary;
+      }
+    }
+  }
+
+  for (const entry of totalEntries) {
+    const name = typeof entry.name === "string" ? entry.name : "";
+    const val = readInsightTotalValue(entry);
+    if (val === null) continue;
+    if (name === "reach") summary.reach = val;
+    else if (name === "views") summary.views = val;
+    else if (name === "total_interactions") summary.totalInteractions = val;
+    else if (name === "accounts_engaged") summary.accountsEngaged = val;
+    else if (name === "profile_views") summary.profileViews = val;
+    else if (name === "profile_links_taps") summary.profileLinksTaps = val;
+    else if (name === "follows_and_unfollows") summary.follows = val;
+  }
+
+  const dailyByDate = new Map<string, InstagramDailyInsightPoint>();
+  const upsertDaily = (date: string): InstagramDailyInsightPoint => {
+    const existing = dailyByDate.get(date);
+    if (existing) return existing;
+    const created: InstagramDailyInsightPoint = {
+      date,
+      reach: null,
+      views: null,
+      follows: null,
+    };
+    dailyByDate.set(date, created);
+    return created;
+  };
+
+  for (const metricName of ["reach", "views", "follower_count"] as const) {
+    const res = await queryInsightsNode({
+      graphBase,
+      nodeId: params.accountId,
+      accessToken: params.accessToken,
+      metrics: [metricName],
+      extraParams: { ...windowParams, metric_type: "time_series" },
+    });
+    if (!res.ok) continue;
+    for (const entry of res.entries) {
+      if (!Array.isArray(entry.values)) continue;
+      for (const rawPoint of entry.values) {
+        if (!rawPoint || typeof rawPoint !== "object") continue;
+        const pt = rawPoint as Record<string, unknown>;
+        const endTime = typeof pt.end_time === "string" ? pt.end_time.slice(0, 10) : "";
+        const val = toNumericInsightValue(pt.value);
+        if (!endTime || val === null) continue;
+        const row = upsertDaily(endTime);
+        if (metricName === "reach") row.reach = val;
+        else if (metricName === "views") row.views = val;
+        else if (metricName === "follower_count") row.follows = val;
+      }
+    }
+  }
+
+  summary.dailySeries = Array.from(dailyByDate.values()).sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
+  return summary;
+}
+
+export async function fetchInstagramMediaInsights(params: {
+  mediaId: string;
+  mediaType: string;
+  mediaProductType: string;
+  accessToken: string;
+  apiMode?: "unified" | "instagram";
+}): Promise<InstagramMediaInsights> {
+  const graphBase = resolveGraphBase(params.apiMode ?? "unified");
+  const isReelOrVideo =
+    params.mediaProductType === "REELS" || params.mediaType === "VIDEO";
+
+  const candidateSets: string[][] = isReelOrVideo
+    ? [
+        [
+          "views",
+          "reach",
+          "saved",
+          "shares",
+          "total_interactions",
+          "ig_reels_avg_watch_time",
+          "ig_reels_video_view_total_time",
+        ],
+        ["views", "reach", "saved", "shares", "total_interactions"],
+        ["plays", "reach", "saved", "shares", "total_interactions"],
+        ["reach", "saved"],
+      ]
+    : [
+        ["views", "reach", "saved", "shares", "total_interactions"],
+        ["reach", "saved", "shares", "total_interactions"],
+        ["reach", "saved"],
+      ];
+
+  let lastError: string | null = null;
+  for (const metrics of candidateSets) {
+    const res = await queryInsightsNode({
+      graphBase,
+      nodeId: params.mediaId,
+      accessToken: params.accessToken,
+      metrics,
+    });
+    if (res.ok) {
+      return parseMediaInsightsEntries(res.entries);
+    }
+    lastError = res.error;
+    if (lastError && isInsightsPermissionError(lastError)) {
+      return {
+        views: null,
+        reach: null,
+        saved: null,
+        shares: null,
+        totalInteractions: null,
+        avgWatchTimeMs: null,
+        totalWatchTimeMs: null,
+        error: lastError,
+      };
+    }
+  }
+
+  return {
+    views: null,
+    reach: null,
+    saved: null,
+    shares: null,
+    totalInteractions: null,
+    avgWatchTimeMs: null,
+    totalWatchTimeMs: null,
+    error: lastError,
+  };
+}
+
+export async function enrichInstagramMediaWithInsights(params: {
+  items: InstagramMediaItem[];
+  accessToken: string;
+  apiMode?: "unified" | "instagram";
+  concurrency?: number;
+}): Promise<{ items: InstagramMediaItem[]; permissionMissing: boolean; permissionError: string | null }> {
+  const concurrency = Math.max(1, Math.min(8, params.concurrency ?? 6));
+  const items = params.items.map((item) => ({ ...item }));
+  if (items.length === 0) {
+    return { items, permissionMissing: false, permissionError: null };
+  }
+
+  const firstInsights = await fetchInstagramMediaInsights({
+    mediaId: items[0].id,
+    mediaType: items[0].mediaType,
+    mediaProductType: items[0].mediaProductType,
+    accessToken: params.accessToken,
+    apiMode: params.apiMode,
+  });
+  items[0].insights = firstInsights;
+
+  if (firstInsights.error && isInsightsPermissionError(firstInsights.error)) {
+    return {
+      items,
+      permissionMissing: true,
+      permissionError: firstInsights.error,
+    };
+  }
+
+  let cursor = 1;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      const item = items[idx];
+      item.insights = await fetchInstagramMediaInsights({
+        mediaId: item.id,
+        mediaType: item.mediaType,
+        mediaProductType: item.mediaProductType,
+        accessToken: params.accessToken,
+        apiMode: params.apiMode,
+      });
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, Math.max(0, items.length - 1)) }, () => worker()),
+  );
+
+  return { items, permissionMissing: false, permissionError: null };
 }
 
 async function createMediaContainer(
