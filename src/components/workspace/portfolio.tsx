@@ -604,21 +604,21 @@ function ChaptersField({ def, value, onChange }: { def: FieldDef; value: Chapter
     <Field label={def.label} hint={def.hint} error={error || undefined}>
       <div className="grid gap-2">
         {value.map((c, i) => (
-          <div key={i} className={cx("flex items-start gap-3 rounded-control border border-border-dark p-2", c.hidden && "opacity-50")}>
+          <div key={i} className={cx("flex min-w-0 items-start gap-2 rounded-control border border-border-dark p-2 sm:gap-3", c.hidden && "opacity-50")}>
             <button
               onClick={() => { target.current = i; posterRef.current?.click(); }}
               title="Cambiar portada"
-              className="relative aspect-[9/16] w-14 shrink-0 overflow-hidden rounded-[6px] bg-surface-inset"
+              className="relative aspect-[9/16] w-11 shrink-0 sm:w-14 overflow-hidden rounded-[6px] bg-surface-inset"
             >
               {c.poster && <img src={media.src(c.poster)} alt="" className="h-full w-full object-cover" />}
               {c.video && <span className="absolute inset-x-0 bottom-0 bg-black/70 text-center text-[9px] text-white">vídeo</span>}
             </button>
             <div className="grid min-w-0 flex-1 gap-1.5">
               <div className="flex gap-1.5">
-                <Input value={c.title} placeholder="Título del capítulo" onChange={(e) => set(i, { title: e.target.value })} />
-                <Input className="!w-20" value={c.duration ?? ""} placeholder="1:30" onChange={(e) => set(i, { duration: e.target.value })} />
+                <Input className="min-w-0" value={c.title} placeholder="Título del capítulo" onChange={(e) => set(i, { title: e.target.value })} />
+                <Input className="!w-16 shrink-0 sm:!w-20" value={c.duration ?? ""} placeholder="1:30" onChange={(e) => set(i, { duration: e.target.value })} />
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="min-w-0 flex-1 truncate text-meta text-text-light">
                   {busy?.i === i ? `Subiendo vídeo… ${busy.pct}%` : c.video ? c.video.split("/").pop() : "Sin vídeo (solo portada)"}
                 </span>
