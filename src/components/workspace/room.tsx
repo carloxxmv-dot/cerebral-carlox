@@ -32,6 +32,13 @@ import {
   drawSoccerTurf,
   soccerAnimState,
 } from "@/components/agentes/room/soccer";
+import {
+  HOOP_POS,
+  basketballAnimState,
+  drawBasketball,
+  drawBasketballHoop,
+} from "@/components/agentes/room/basketball";
+import { dogPlayAnimState, drawPlushToy } from "@/components/agentes/room/dog-play";
 
 export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -83,8 +90,14 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
 
     const renderFrame = (nowMs: number) => {
       const t = (nowMs - startMs) / 1000;
-      const { placed, showSoccerCorner, messiWorking, hasGoalkeeper } =
-        placeRoomAgents(agentsRef.current);
+      const {
+        placed,
+        showSoccerCorner,
+        messiWorking,
+        hasGoalkeeper,
+        showBasketballHoop,
+        virgilWorking,
+      } = placeRoomAgents(agentsRef.current);
 
       const seatState = new Map<string, RoomState>();
       const busy = new Set<string>();
@@ -102,6 +115,9 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
         motion,
         hasGoalkeeper,
       );
+      const basketballAnim = basketballAnimState(t, virgilWorking, motion);
+      const hasDogPlay = placed.some((p) => p.location.kind === "dog_play");
+      const dogAnim = dogPlayAnimState(t, motion);
 
       for (const item of placed) {
         if (item.location.kind === "desk") {
@@ -117,6 +133,10 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
             z: item.location.z,
             pose: "sit",
             facing: 3,
+            basketArmRaise:
+              item.avatar === "virgil" && item.status === "trabajando"
+                ? basketballAnim.armRaise
+                : undefined,
             t,
             motion,
           };
@@ -169,18 +189,19 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
         }
 
         if (item.location.kind === "dog_play") {
-          const hop = motion ? Math.abs(Math.sin(t * 4.4)) * 5 : 0;
-          const sway = motion ? Math.sin(t * 3.2) * 0.22 : 0;
           const spec: CharacterRenderSpec = {
             id: item.externalAgentId,
             name: item.name,
             avatar: item.avatar,
             status: item.status,
-            x: 6.8 + sway,
-            y: 9.2 - sway * 0.4,
-            z: hop,
+            x: dogAnim.dogX,
+            y: dogAnim.dogY,
+            z: dogAnim.dogZ,
             pose: "dog_play",
             facing: 3,
+            dogDir: dogAnim.dir,
+            dogRunning: dogAnim.running,
+            dogChewing: dogAnim.chewing,
             t,
             motion,
           };
@@ -235,6 +256,32 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
           draw: () => drawCharacter(ctx, f, spec),
         });
         allTags.push(spec);
+      }
+
+      if (hasDogPlay && !dogAnim.plushInMouth) {
+        standingActors.push({
+          depth:
+            dogAnim.plushX +
+            dogAnim.plushY +
+            (dogAnim.plushZ > 12 ? 12 : 0.4),
+          draw: () => drawPlushToy(ctx, f, dogAnim, t, motion),
+        });
+      }
+
+      if (showBasketballHoop) {
+        standingActors.push({
+          depth: HOOP_POS.x + HOOP_POS.y,
+          draw: () => drawBasketballHoop(ctx, f, basketballAnim),
+        });
+        if (basketballAnim.ballVisible) {
+          standingActors.push({
+            depth:
+              basketballAnim.ballZ > 45
+                ? 25
+                : basketballAnim.ballX + basketballAnim.ballY,
+            draw: () => drawBasketball(ctx, f, basketballAnim),
+          });
+        }
       }
 
       if (showSoccerCorner) {

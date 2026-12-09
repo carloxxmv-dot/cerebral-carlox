@@ -15,6 +15,10 @@ export interface CharacterRenderSpec {
   kickWindup?: number;
   kicking?: boolean;
   goalieDiving?: boolean;
+  dogDir?: -1 | 1;
+  dogRunning?: boolean;
+  dogChewing?: boolean;
+  basketArmRaise?: number;
   t: number;
   motion: boolean;
 }
@@ -90,10 +94,13 @@ function drawHumanBody(
   const sitting = pose === "sit";
   const isKeeper = pose === "goalkeeper";
   const isDogPlay = pose === "dog_play";
+  if (isDogPlay && avatar === "apache") {
+    drawApacheAllFours(ctx, bx, by, spec);
+    return;
+  }
   const breath = motion && !sitting && Math.sin(t * 2.2 + spec.x) > 0.5 ? 1 : 0;
-  const typing = sitting && working && motion && avatar !== "carmelo" ? Math.floor(t * 9) % 2 : 0;
+  const typing = sitting && working && motion && avatar !== "carmelo" && avatar !== "virgil" ? Math.floor(t * 9) % 2 : 0;
   const keeperBounce = isKeeper && motion ? Math.round(Math.abs(Math.sin(t * 5.2))) : 0;
-  const playShake = isDogPlay && motion ? Math.round(Math.sin(t * 11)) : 0;
 
   let shirt = "#2F6BFF";
   let shirtShade = "#1D4ED8";
@@ -233,14 +240,15 @@ function drawHumanBody(
     px(ctx, bx + 6, torsoY - reach - 1, 3, 2, "#F8FAFC");
     px(ctx, bx - 7, torsoY - reach + 1, 2, 1, "#3ECF8E");
     px(ctx, bx + 6, torsoY - reach + 1, 2, 1, "#3ECF8E");
-  } else if (isDogPlay) {
-    const armBob = motion ? Math.round(Math.cos(t * 11)) : 0;
-    px(ctx, bx - 6, torsoY - 1 + armBob, 2, 5, OUTLINE);
-    px(ctx, bx + 5, torsoY - 1 - armBob, 2, 5, OUTLINE);
-    px(ctx, bx - 5, torsoY + armBob, 1, 3, shirt);
-    px(ctx, bx + 5, torsoY - armBob, 1, 3, shirtShade);
-    px(ctx, bx - 5, torsoY + 3 + armBob, 1, 1, handCol);
-    px(ctx, bx + 5, torsoY + 3 - armBob, 1, 1, handShade);
+  } else if (sitting && avatar === "virgil" && working) {
+    const lift = Math.round((spec.basketArmRaise ?? 0.5) * 6);
+    const armY = torsoY - lift;
+    px(ctx, bx - 6, armY, 2, 6, OUTLINE);
+    px(ctx, bx + 5, armY, 2, 6, OUTLINE);
+    px(ctx, bx - 5, armY + 2, 1, 3, shirt);
+    px(ctx, bx + 5, armY + 2, 1, 3, shirtShade);
+    px(ctx, bx - 5, armY + 1, 1, 1, handCol);
+    px(ctx, bx + 5, armY + 1, 1, 1, handShade);
   } else {
     const armY = torsoY + 1 - typing;
     px(ctx, bx - 6, armY, 2, 5, OUTLINE);
@@ -252,7 +260,7 @@ function drawHumanBody(
   }
 
   if (avatar === "apache") {
-    drawApacheDogHead(ctx, bx + playShake, headY, isDogPlay, t, motion);
+    drawApacheDogHead(ctx, bx, headY, false, t, motion);
   } else if (avatar === "carmelo") {
     drawCarmeloHead(
       ctx,
@@ -363,19 +371,75 @@ function drawApacheDogHead(
   if (playingWithPlush) {
     const wiggle = motion ? Math.round(Math.sin(t * 14)) : 0;
     const py = headY + 7 + wiggle;
-    px(ctx, bx - 7, py - 1, 6, 5, OUTLINE);
-    px(ctx, bx - 6, py, 4, 3, "#F59E0B");
-    px(ctx, bx - 7, py - 2, 2, 2, "#FBBF24");
-    px(ctx, bx - 4, py - 2, 2, 2, "#FBBF24");
-    px(ctx, bx - 5, py + 1, 1, 1, "#18181B");
-    px(ctx, bx - 3, py + 1, 2, 1, "#FEF3C7");
+    px(ctx, bx + 1, py - 1, 6, 5, OUTLINE);
+    px(ctx, bx + 2, py, 4, 3, "#F59E0B");
+    px(ctx, bx + 1, py - 2, 2, 2, "#FBBF24");
+    px(ctx, bx + 4, py - 2, 2, 2, "#FBBF24");
+    px(ctx, bx + 3, py + 1, 1, 1, "#18181B");
+    px(ctx, bx + 4, py + 1, 2, 1, "#FEF3C7");
     if (motion && Math.floor(t * 8) % 2 === 0) {
-      px(ctx, bx - 9, py - 1, 1, 1, "#FFFFFF");
-      px(ctx, bx - 8, py + 3, 1, 1, "#FFE135");
+      px(ctx, bx + 7, py - 1, 1, 1, "#FFFFFF");
+      px(ctx, bx + 7, py + 3, 1, 1, "#FFE135");
     }
   } else {
     px(ctx, bx, headY + 7, 2, 1, "#E86B78");
   }
+}
+
+function drawApacheAllFours(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  spec: CharacterRenderSpec,
+) {
+  const { t, motion, status } = spec;
+  const dir = spec.dogDir ?? 1;
+  const running = Boolean(spec.dogRunning);
+  const chewing = Boolean(spec.dogChewing);
+
+  const shirt = "#355E4B";
+  const shirtShade = "#244234";
+  const collar = "#E6A85C";
+  const pants = "#2B3242";
+  const shoes = "#E8E4DC";
+
+  const stride = running && motion ? Math.round(Math.sin(t * 14) * 2) : 0;
+  const headBob = chewing && motion ? Math.round(Math.sin(t * 12)) : 0;
+  const headShake = chewing && motion ? Math.round(Math.cos(t * 11)) : 0;
+
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.scale(dir, 1);
+
+  px(ctx, -11 + stride, -9, 4, 7, OUTLINE);
+  px(ctx, -10 + stride, -8, 2, 5, pants);
+  px(ctx, -13 + stride, -4, 4, 3, OUTLINE);
+  px(ctx, -12 + stride, -3, 3, 2, shoes);
+
+  px(ctx, -7 - stride, -9, 4, 7, OUTLINE);
+  px(ctx, -6 - stride, -8, 2, 5, shade(pants, -0.18));
+  px(ctx, -9 - stride, -4, 4, 3, OUTLINE);
+  px(ctx, -8 - stride, -3, 3, 2, "#D2CEC4");
+
+  px(ctx, -8, -14, 14, 8, OUTLINE);
+  px(ctx, -7, -13, 12, 6, shirt);
+  px(ctx, -7, -9, 12, 2, shirtShade);
+  px(ctx, 2, -13, 3, 2, collar);
+
+  px(ctx, 2 - stride, -8, 3, 8, OUTLINE);
+  px(ctx, 3 - stride, -7, 1, 5, shirt);
+  px(ctx, 3 - stride, -2, 2, 2, SKIN);
+
+  px(ctx, 5 + stride, -8, 3, 8, OUTLINE);
+  px(ctx, 6 + stride, -7, 1, 5, shirtShade);
+  px(ctx, 6 + stride, -2, 2, 2, SKIN_D);
+
+  const headX = 7 + headShake;
+  const headY = (chewing ? -17 : -20) + headBob;
+  drawApacheDogHead(ctx, headX, headY, chewing, t, motion);
+
+  ctx.restore();
+  drawStatusIndicator(ctx, bx + dir * 6, by - 22, status, t, motion);
 }
 
 function drawCarmeloHead(
@@ -439,6 +503,21 @@ function drawClassicHead(ctx: CanvasRenderingContext2D, bx: number, headY: numbe
   px(ctx, bx + 1, headY + 3, 1, 2, OUTLINE);
 }
 
+export function drawCharacterPortrait(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  scale: number,
+  spec: CharacterRenderSpec,
+) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(bx, by);
+  ctx.scale(scale, scale);
+  drawHumanBody(ctx, 0, 0, spec);
+  ctx.restore();
+}
+
 export function drawCharacter(
   ctx: CanvasRenderingContext2D,
   f: Frame,
@@ -464,13 +543,15 @@ export function drawNameTag(
   spec: CharacterRenderSpec,
 ) {
   const heightZ =
-    spec.avatar === "messi"
-      ? 40
-      : spec.avatar === "virgil"
-        ? 49
-        : spec.avatar === "apache"
-          ? 47
-          : 45;
+    spec.pose === "dog_play"
+      ? 33
+      : spec.avatar === "messi"
+        ? 40
+        : spec.avatar === "virgil"
+          ? 49
+          : spec.avatar === "apache"
+            ? 47
+            : 45;
   const [sx, sy] = P(f, spec.x + 0.5, spec.y + 0.5, spec.z + heightZ);
   const label = spec.name;
   ctx.save();

@@ -3,6 +3,7 @@ import {
   computeEffectiveStatus,
   isAvatarKind,
   isRoomState,
+  parseSkillSummaries,
   resolveAvatar,
   type AgentAvatarKind,
   type AgentPresenceItem,
@@ -13,6 +14,8 @@ interface PresenceRow {
   external_agent_id: string;
   name: string;
   role: string;
+  summary?: string | null;
+  skills?: unknown;
   avatar: string;
   visible_in_room: boolean;
   status: string;
@@ -21,6 +24,11 @@ interface PresenceRow {
   updated_at: string;
 }
 
+const FULL_SELECT =
+  "external_agent_id, name, role, summary, skills, avatar, visible_in_room, status, activity_label, last_heartbeat_at, updated_at";
+const BASE_SELECT =
+  "external_agent_id, name, role, avatar, visible_in_room, status, activity_label, last_heartbeat_at, updated_at";
+
 function mapPresenceRow(row: PresenceRow, nowMs: number): AgentPresenceItem {
   const avatar: AgentAvatarKind = isAvatarKind(row.avatar) ? row.avatar : "auto";
   const status = isRoomState(row.status) ? row.status : "sin_senal";
@@ -28,6 +36,8 @@ function mapPresenceRow(row: PresenceRow, nowMs: number): AgentPresenceItem {
     externalAgentId: row.external_agent_id,
     name: row.name,
     role: row.role ?? "",
+    summary: row.summary ?? "",
+    skills: parseSkillSummaries(row.skills),
     avatar,
     resolvedAvatar: resolveAvatar(row.name, avatar),
     visibleInRoom: Boolean(row.visible_in_room),
@@ -41,7 +51,11 @@ function mapPresenceRow(row: PresenceRow, nowMs: number): AgentPresenceItem {
 
 function isMissingTableError(code?: string, message?: string): boolean {
   if (code === "42P01" || code === "PGRST205") return true;
-  return Boolean(message && message.toLowerCase().includes("agent_presence"));
+  return Boolean(message && message.toLowerCase().includes("agent_presence") && message.toLowerCase().includes("not"));
+}
+
+function isMissingColumnError(code?: string): boolean {
+  return code === "42703" || code === "PGRST204";
 }
 
 export async function GET() {
@@ -53,13 +67,24 @@ export async function GET() {
       process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
   );
 
-  const { data, error } = await ctx.supabase
+  const fullRes = await ctx.supabase
     .from("agent_presence")
-    .select(
-      "external_agent_id, name, role, avatar, visible_in_room, status, activity_label, last_heartbeat_at, updated_at",
-    )
+    .select(FULL_SELECT)
     .eq("organization_id", ctx.organizationId)
     .order("created_at", { ascending: true });
+
+  let data: PresenceRow[] | null = fullRes.data as PresenceRow[] | null;
+  let error = fullRes.error;
+
+  if (error && isMissingColumnError(error.code)) {
+    const baseRes = await ctx.supabase
+      .from("agent_presence")
+      .select(BASE_SELECT)
+      .eq("organization_id", ctx.organizationId)
+      .order("created_at", { ascending: true });
+    data = baseRes.data as PresenceRow[] | null;
+    error = baseRes.error;
+  }
 
   if (error) {
     if (isMissingTableError(error.code, error.message)) {
@@ -148,15 +173,28 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const { data, error } = await ctx.supabase
+  const fullUp = await ctx.supabase
     .from("agent_presence")
     .update(updates)
     .eq("organization_id", ctx.organizationId)
     .eq("external_agent_id", externalAgentId)
-    .select(
-      "external_agent_id, name, role, avatar, visible_in_room, status, activity_label, last_heartbeat_at, updated_at",
-    )
+    .select(FULL_SELECT)
     .maybeSingle();
+
+  let data: PresenceRow | null = fullUp.data as PresenceRow | null;
+  let error = fullUp.error;
+
+  if (error && isMissingColumnError(error.code)) {
+    const baseUp = await ctx.supabase
+      .from("agent_presence")
+      .update(updates)
+      .eq("organization_id", ctx.organizationId)
+      .eq("external_agent_id", externalAgentId)
+      .select(BASE_SELECT)
+      .maybeSingle();
+    data = baseUp.data as PresenceRow | null;
+    error = baseUp.error;
+  }
 
   if (error) {
     console.error("Error actualizando agent_presence:", error.message);

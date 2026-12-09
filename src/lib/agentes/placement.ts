@@ -39,8 +39,8 @@ const KITCHEN_SLOTS: Array<{ x: number; y: number; z: number; facing: 0 | 1 | 2 
 
 function preferredDeskIndex(avatar: ResolvedAvatar, fallbackIdx: number): number {
   if (avatar === "apache") return 0;
-  if (avatar === "carmelo") return 1;
-  if (avatar === "virgil") return 2;
+  if (avatar === "virgil") return 1;
+  if (avatar === "carmelo") return 2;
   if (avatar === "messi") return 3;
   return fallbackIdx % DESK_SLOTS.length;
 }
@@ -50,6 +50,8 @@ export function placeRoomAgents(agents: AgentPresenceItem[]): {
   showSoccerCorner: boolean;
   messiWorking: boolean;
   hasGoalkeeper: boolean;
+  showBasketballHoop: boolean;
+  virgilWorking: boolean;
 } {
   const visible = agents.filter((a) => a.visibleInRoom);
   const usedDesks = new Set<string>();
@@ -60,6 +62,21 @@ export function placeRoomAgents(agents: AgentPresenceItem[]): {
   const messiWorking = visible.some(
     (a) => a.resolvedAvatar === "messi" && a.effectiveStatus === "trabajando",
   );
+  const showBasketballHoop = visible.some((a) => a.resolvedAvatar === "virgil");
+  const virgilWorking = visible.some(
+    (a) => a.resolvedAvatar === "virgil" && a.effectiveStatus === "trabajando",
+  );
+  const virgilUsesDesk = visible.some(
+    (a) =>
+      a.resolvedAvatar === "virgil" &&
+      (a.effectiveStatus === "trabajando" ||
+        a.effectiveStatus === "espera" ||
+        a.effectiveStatus === "te_necesita" ||
+        a.effectiveStatus === "fallo"),
+  );
+  if (virgilUsesDesk) {
+    usedDesks.add("desk2");
+  }
 
   const goalkeeperCandidate = messiWorking
     ? visible.find(
@@ -67,6 +84,8 @@ export function placeRoomAgents(agents: AgentPresenceItem[]): {
       )
     : undefined;
   const goalkeeperId = goalkeeperCandidate?.externalAgentId ?? null;
+
+  let virgilAssigned = false;
 
   const placed: PlacedAgent[] = [];
 
@@ -122,12 +141,17 @@ export function placeRoomAgents(agents: AgentPresenceItem[]): {
     ) {
       const start = preferredDeskIndex(avatar, i);
       let chosen = DESK_SLOTS[start];
-      for (let offset = 0; offset < DESK_SLOTS.length; offset++) {
-        const candidate = DESK_SLOTS[(start + offset) % DESK_SLOTS.length];
-        if (!usedDesks.has(candidate.pieceId)) {
-          chosen = candidate;
-          usedDesks.add(candidate.pieceId);
-          break;
+      if (avatar === "virgil" && !virgilAssigned) {
+        chosen = DESK_SLOTS[1];
+        virgilAssigned = true;
+      } else {
+        for (let offset = 0; offset < DESK_SLOTS.length; offset++) {
+          const candidate = DESK_SLOTS[(start + offset) % DESK_SLOTS.length];
+          if (!usedDesks.has(candidate.pieceId)) {
+            chosen = candidate;
+            usedDesks.add(candidate.pieceId);
+            break;
+          }
         }
       }
       placed.push({
@@ -189,5 +213,7 @@ export function placeRoomAgents(agents: AgentPresenceItem[]): {
     showSoccerCorner,
     messiWorking,
     hasGoalkeeper: goalkeeperId !== null,
+    showBasketballHoop,
+    virgilWorking,
   };
 }

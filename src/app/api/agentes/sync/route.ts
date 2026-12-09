@@ -113,6 +113,8 @@ export async function POST(request: NextRequest) {
         external_agent_id: agent.externalAgentId,
         name: agent.name,
         role: agent.role,
+        summary: agent.summary,
+        skills: agent.skills,
         avatar: prev?.avatar ?? "auto",
         visible_in_room: prev?.visible_in_room ?? true,
         status: agent.status,
@@ -122,11 +124,25 @@ export async function POST(request: NextRequest) {
       };
     });
 
-    const { error: upsertError } = await admin
+    let { error: upsertError } = await admin
       .from("agent_presence")
       .upsert(rowsToUpsert, {
         onConflict: "organization_id,external_agent_id",
       });
+
+    if (
+      upsertError &&
+      (upsertError.code === "42703" || upsertError.code === "PGRST204")
+    ) {
+      const legacyRows = rowsToUpsert.map(
+        ({ summary: _s, skills: _k, ...rest }) => rest,
+      );
+      ({ error: upsertError } = await admin
+        .from("agent_presence")
+        .upsert(legacyRows, {
+          onConflict: "organization_id,external_agent_id",
+        }));
+    }
 
     if (upsertError) {
       console.error("Error guardando agent_presence en sync:", upsertError.message);

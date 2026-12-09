@@ -23,10 +23,17 @@ export const ROOM_STATES: readonly RoomState[] = [
 
 export const HEARTBEAT_TIMEOUT_MS = 90_000;
 
+export interface AgentSkillSummary {
+  name: string;
+  summary: string;
+}
+
 export interface AgentPresenceItem {
   externalAgentId: string;
   name: string;
   role: string;
+  summary: string;
+  skills: AgentSkillSummary[];
   avatar: AgentAvatarKind;
   resolvedAvatar: ResolvedAvatar;
   visibleInRoom: boolean;
@@ -41,6 +48,8 @@ export interface SyncAgentInput {
   externalAgentId: string;
   name: string;
   role: string;
+  summary: string;
+  skills: AgentSkillSummary[];
   status: RoomState;
   activityLabel: string;
 }
@@ -153,6 +162,23 @@ function cleanText(value: unknown, maxLen: number): string {
   return value.trim().slice(0, maxLen);
 }
 
+export function parseSkillSummaries(raw: unknown): AgentSkillSummary[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AgentSkillSummary[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Record<string, unknown>;
+    const name = cleanText(obj.name, 64);
+    const summary = cleanText(obj.summary, 180);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ name, summary });
+    if (out.length >= 16) break;
+  }
+  return out;
+}
+
 export function parseSyncPayload(body: unknown): ParsedSyncPayload {
   if (!body || typeof body !== "object") {
     throw new Error("Cuerpo JSON inválido.");
@@ -186,6 +212,8 @@ export function parseSyncPayload(body: unknown): ParsedSyncPayload {
       externalAgentId,
       name,
       role: cleanText(item.role, 120),
+      summary: cleanText(item.summary, 320),
+      skills: parseSkillSummaries(item.skills),
       status,
       activityLabel: cleanText(item.activityLabel, 80),
     });

@@ -9,9 +9,11 @@ import {
   AVATAR_KINDS,
   AVATAR_LABELS,
   STATUS_LABELS,
+  resolveAvatar,
   type AgentAvatarKind,
 } from "@/lib/agentes/presence";
 import { useAgentPresence } from "@/lib/agentes/use-presence";
+import { AgentAvatarPortrait } from "@/components/agentes/room/avatar-portrait";
 import { DemoBadge, Empty, ErrorMessage, Field, Modal, Notice } from "./ui";
 import { RoomLiveStatus } from "./room-panel";
 export default function AgentsPage({
@@ -177,23 +179,61 @@ export default function AgentsPage({
                     const busy = savingId === item.externalAgentId;
                     return (
                       <div className="cc-list-item" key={item.externalAgentId}>
-                        <div>
-                          <div className="cc-row">
-                            <h2>{item.name}</h2>
-                            <span className="cc-badge">
-                              {STATUS_LABELS[item.effectiveStatus]}
-                            </span>
-                            {item.activityLabel && (
-                              <span className="cc-muted text-sm">
-                                {item.activityLabel}
+                        <div className="flex items-start gap-4 min-w-0 flex-1">
+                          <AgentAvatarPortrait
+                            avatar={item.resolvedAvatar}
+                            name={item.name}
+                            status={item.effectiveStatus}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="cc-row flex-wrap">
+                              <h2>{item.name}</h2>
+                              <span className="cc-badge">
+                                {STATUS_LABELS[item.effectiveStatus]}
                               </span>
+                              {item.activityLabel && (
+                                <span className="cc-muted text-sm">
+                                  {item.activityLabel}
+                                </span>
+                              )}
+                            </div>
+                            {item.role && (
+                              <p className="text-sm font-medium mt-1" style={{ color: "var(--text)" }}>
+                                {item.role}
+                              </p>
+                            )}
+                            {item.summary && (
+                              <p className="cc-muted text-sm mt-1">
+                                {item.summary}
+                              </p>
+                            )}
+                            {item.skills.length > 0 && (
+                              <div className="mt-3">
+                                <div className="cc-muted text-xs uppercase tracking-wider mb-2">
+                                  Skills ({item.skills.length})
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                  {item.skills.map((sk) => (
+                                    <div
+                                      key={sk.name}
+                                      className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs"
+                                    >
+                                      <div className="font-semibold">
+                                        {sk.name}
+                                      </div>
+                                      {sk.summary && (
+                                        <div className="cc-muted mt-0.5 leading-snug">
+                                          {sk.summary}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
                             )}
                           </div>
-                          {item.role && (
-                            <p className="cc-muted text-sm mt-1">{item.role}</p>
-                          )}
                         </div>
-                        <div className="cc-actions">
+                        <div className="cc-actions shrink-0">
                           <select
                             aria-label={`Aspecto de ${item.name}`}
                             className="cc-input"
@@ -258,22 +298,28 @@ export default function AgentsPage({
             {view === "team"
               ? w.agents.map((a) => (
                   <div className="cc-list-item" key={a.id}>
-                    <div>
-                      <div className="cc-row">
-                        <h2>{a.name}</h2>
-                        {a.isDemo && <DemoBadge />}
-                        <span className="cc-badge">{a.status}</span>
-                      </div>
-                      <p>{a.role}</p>
-                      <div className="cc-row mt-3">
-                        {a.skills.map((s) => (
-                          <span className="cc-badge" key={s}>
-                            {s}
-                          </span>
-                        ))}
+                    <div className="flex items-start gap-4 min-w-0 flex-1">
+                      <AgentAvatarPortrait
+                        avatar={resolveAvatar(a.name, "auto")}
+                        name={a.name}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="cc-row">
+                          <h2>{a.name}</h2>
+                          {a.isDemo && <DemoBadge />}
+                          <span className="cc-badge">{a.status}</span>
+                        </div>
+                        <p>{a.role}</p>
+                        <div className="cc-row mt-3">
+                          {a.skills.map((s) => (
+                            <span className="cc-badge" key={s}>
+                              {s}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     </div>
-                    <div className="cc-actions">
+                    <div className="cc-actions shrink-0">
                       <Button
                         variant="ghost"
                         onClick={() => setAgent(a)}
