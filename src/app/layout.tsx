@@ -7,6 +7,7 @@ import Shell from "@/components/workspace/shell";
 export const metadata: Metadata = {
   title: "Cerebral Carlos",
   description: "Tu espacio para crear y organizar contenido.",
+  appleWebApp: { capable: true, title: "Cerebral", statusBarStyle: "black" },
 };
 export default function RootLayout({
   children,
