@@ -19,7 +19,7 @@ interface Waypoint {
 }
 
 const LOOP_WAYPOINTS: Waypoint[] = [
-  { x: 4.8, y: 8.8 },
+  { x: 4.6, y: 9.1 },
   { x: 8.8, y: 9.8 },
   { x: 13.8, y: 9.6 },
   { x: 9.4, y: 8.8 },
@@ -27,8 +27,8 @@ const LOOP_WAYPOINTS: Waypoint[] = [
   { x: 9.3, y: 1.9 },
   { x: 5.0, y: 1.9 },
   { x: 2.3, y: 2.5 },
-  { x: 3.3, y: 4.7 },
-  { x: 4.7, y: 5.5 },
+  { x: 3.1, y: 4.7 },
+  { x: 4.2, y: 5.2 },
 ];
 
 const CYCLE_SEC = 5.0;

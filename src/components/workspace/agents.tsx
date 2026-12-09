@@ -178,110 +178,113 @@ export default function AgentsPage({
                   {presence.agents.map((item) => {
                     const busy = savingId === item.externalAgentId;
                     return (
-                      <div className="cc-list-item" key={item.externalAgentId}>
-                        <div className="flex items-start gap-4 min-w-0 flex-1">
-                          <AgentAvatarPortrait
-                            avatar={item.resolvedAvatar}
-                            name={item.name}
-                            status={item.effectiveStatus}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="cc-row flex-wrap">
-                              <h2>{item.name}</h2>
-                              <span className="cc-badge">
-                                {STATUS_LABELS[item.effectiveStatus]}
-                              </span>
-                              {item.activityLabel && (
-                                <span className="cc-muted text-sm">
-                                  {item.activityLabel}
+                      <div className="cc-list-item flex-col items-stretch gap-4" key={item.externalAgentId}>
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                          <div className="flex items-start gap-4 min-w-0 flex-1">
+                            <AgentAvatarPortrait
+                              avatar={item.resolvedAvatar}
+                              name={item.name}
+                              status={item.effectiveStatus}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="cc-row flex-wrap">
+                                <h2>{item.name}</h2>
+                                <span className="cc-badge">
+                                  {STATUS_LABELS[item.effectiveStatus]}
                                 </span>
+                                {item.activityLabel && (
+                                  <span className="cc-muted text-sm">
+                                    {item.activityLabel}
+                                  </span>
+                                )}
+                              </div>
+                              {item.role && (
+                                <p className="text-sm font-medium mt-1" style={{ color: "var(--text)" }}>
+                                  {item.role}
+                                </p>
+                              )}
+                              {item.summary && (
+                                <p className="cc-muted text-sm mt-1">
+                                  {item.summary}
+                                </p>
                               )}
                             </div>
-                            {item.role && (
-                              <p className="text-sm font-medium mt-1" style={{ color: "var(--text)" }}>
-                                {item.role}
-                              </p>
-                            )}
-                            {item.summary && (
-                              <p className="cc-muted text-sm mt-1">
-                                {item.summary}
-                              </p>
-                            )}
-                            {item.skills.length > 0 && (
-                              <div className="mt-3">
-                                <div className="cc-muted text-xs uppercase tracking-wider mb-2">
-                                  Skills ({item.skills.length})
-                                </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                  {item.skills.map((sk) => (
-                                    <div
-                                      key={sk.name}
-                                      className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs"
-                                    >
-                                      <div className="font-semibold">
-                                        {sk.name}
-                                      </div>
-                                      {sk.summary && (
-                                        <div className="cc-muted mt-0.5 leading-snug">
-                                          {sk.summary}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
+                          </div>
+                          <div className="cc-actions shrink-0">
+                            <select
+                              aria-label={`Aspecto de ${item.name}`}
+                              className="cc-input"
+                              style={{ width: "auto", maxWidth: 230 }}
+                              disabled={busy}
+                              value={item.avatar}
+                              onChange={(e) => {
+                                const avatar = e.target.value as AgentAvatarKind;
+                                setSavingId(item.externalAgentId);
+                                void presence
+                                  .updatePreference(item.externalAgentId, { avatar })
+                                  .catch((err: unknown) =>
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : "No se pudo cambiar el aspecto.",
+                                    ),
+                                  )
+                                  .finally(() => setSavingId(""));
+                              }}
+                            >
+                              {AVATAR_KINDS.map((kind) => (
+                                <option key={kind} value={kind}>
+                                  {AVATAR_LABELS[kind]}
+                                </option>
+                              ))}
+                            </select>
+                            <Button
+                              variant={item.visibleInRoom ? "primary" : "ghost"}
+                              disabled={busy}
+                              onClick={() => {
+                                setSavingId(item.externalAgentId);
+                                void presence
+                                  .updatePreference(item.externalAgentId, {
+                                    visibleInRoom: !item.visibleInRoom,
+                                  })
+                                  .catch((err: unknown) =>
+                                    setError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : "No se pudo cambiar la visibilidad.",
+                                    ),
+                                  )
+                                  .finally(() => setSavingId(""));
+                              }}
+                            >
+                              {item.visibleInRoom ? "En el salón" : "Oculto"}
+                            </Button>
                           </div>
                         </div>
-                        <div className="cc-actions shrink-0">
-                          <select
-                            aria-label={`Aspecto de ${item.name}`}
-                            className="cc-input"
-                            disabled={busy}
-                            value={item.avatar}
-                            onChange={(e) => {
-                              const avatar = e.target.value as AgentAvatarKind;
-                              setSavingId(item.externalAgentId);
-                              void presence
-                                .updatePreference(item.externalAgentId, { avatar })
-                                .catch((err: unknown) =>
-                                  setError(
-                                    err instanceof Error
-                                      ? err.message
-                                      : "No se pudo cambiar el aspecto.",
-                                  ),
-                                )
-                                .finally(() => setSavingId(""));
-                            }}
-                          >
-                            {AVATAR_KINDS.map((kind) => (
-                              <option key={kind} value={kind}>
-                                {AVATAR_LABELS[kind]}
-                              </option>
-                            ))}
-                          </select>
-                          <Button
-                            variant={item.visibleInRoom ? "primary" : "ghost"}
-                            disabled={busy}
-                            onClick={() => {
-                              setSavingId(item.externalAgentId);
-                              void presence
-                                .updatePreference(item.externalAgentId, {
-                                  visibleInRoom: !item.visibleInRoom,
-                                })
-                                .catch((err: unknown) =>
-                                  setError(
-                                    err instanceof Error
-                                      ? err.message
-                                      : "No se pudo cambiar la visibilidad.",
-                                  ),
-                                )
-                                .finally(() => setSavingId(""));
-                            }}
-                          >
-                            {item.visibleInRoom ? "En el salón" : "Oculto"}
-                          </Button>
-                        </div>
+                        {item.skills.length > 0 && (
+                          <div className="pt-3 border-t border-[var(--border)]">
+                            <div className="cc-muted text-xs uppercase tracking-wider mb-2">
+                              Skills ({item.skills.length})
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                              {item.skills.map((sk) => (
+                                <div
+                                  key={sk.name}
+                                  className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs"
+                                >
+                                  <div className="font-semibold">
+                                    {sk.name}
+                                  </div>
+                                  {sk.summary && (
+                                    <div className="cc-muted mt-0.5 leading-snug">
+                                      {sk.summary}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
