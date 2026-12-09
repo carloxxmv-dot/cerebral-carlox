@@ -27,9 +27,9 @@ const DESK_SLOTS: Array<{ pieceId: string; x: number; y: number; z: number }> = 
 
 const SOFA_SLOTS: Array<{ x: number; y: number; z: number; facing: 0 | 1 | 2 | 3 }> = [
   { x: 5, y: 5, z: 12, facing: 3 },
-  { x: 6, y: 6, z: 12, facing: 3 },
   { x: 7, y: 6, z: 12, facing: 3 },
   { x: 8, y: 6, z: 12, facing: 3 },
+  { x: 6, y: 6, z: 12, facing: 3 },
 ];
 
 const KITCHEN_SLOTS: Array<{ x: number; y: number; z: number; facing: 0 | 1 | 2 | 3 }> = [
