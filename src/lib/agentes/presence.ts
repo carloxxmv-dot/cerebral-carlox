@@ -5,6 +5,7 @@ export const AVATAR_KINDS = [
   "messi",
   "apache",
   "carmelo",
+  "virgil",
   "classic",
 ] as const;
 
@@ -52,8 +53,9 @@ export interface ParsedSyncPayload {
 export const AVATAR_LABELS: Record<AgentAvatarKind, string> = {
   auto: "Automático según nombre",
   messi: "Messi (Selección Española + Botas de oro)",
-  apache: "Apache (Humano con cabeza de perro)",
-  carmelo: "Carmelo (Abuelo tierno con gafas)",
+  apache: "Apache (Perro bodeguero)",
+  carmelo: "Carmelo (Abuelo elegante con gafas y puro)",
+  virgil: "Virgil (Urbano moderno con afro)",
   classic: "Clásico de oficina",
 };
 
@@ -80,6 +82,7 @@ export function resolveAvatar(name: string, avatar: AgentAvatarKind): ResolvedAv
   if (lower.includes("messi")) return "messi";
   if (lower.includes("apache")) return "apache";
   if (lower.includes("carmelo")) return "carmelo";
+  if (lower.includes("virgil")) return "virgil";
   return "classic";
 }
 

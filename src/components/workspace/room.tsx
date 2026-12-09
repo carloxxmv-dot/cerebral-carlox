@@ -24,6 +24,7 @@ import {
   type CharacterRenderSpec,
 } from "@/components/agentes/room/characters";
 import {
+  GOALKEEPER_BASE_POS,
   GOAL_POS,
   MESSI_STRIKE_POS,
   drawSoccerBall,
@@ -82,9 +83,8 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
 
     const renderFrame = (nowMs: number) => {
       const t = (nowMs - startMs) / 1000;
-      const { placed, showSoccerCorner, messiWorking } = placeRoomAgents(
-        agentsRef.current,
-      );
+      const { placed, showSoccerCorner, messiWorking, hasGoalkeeper } =
+        placeRoomAgents(agentsRef.current);
 
       const seatState = new Map<string, RoomState>();
       const busy = new Set<string>();
@@ -96,7 +96,12 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
       }> = [];
       const allTags: CharacterRenderSpec[] = [];
 
-      const soccerAnim = soccerAnimState(t, messiWorking, motion);
+      const soccerAnim = soccerAnimState(
+        t,
+        messiWorking,
+        motion,
+        hasGoalkeeper,
+      );
 
       for (const item of placed) {
         if (item.location.kind === "desk") {
@@ -163,6 +168,53 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
           continue;
         }
 
+        if (item.location.kind === "dog_play") {
+          const hop = motion ? Math.abs(Math.sin(t * 4.4)) * 5 : 0;
+          const sway = motion ? Math.sin(t * 3.2) * 0.22 : 0;
+          const spec: CharacterRenderSpec = {
+            id: item.externalAgentId,
+            name: item.name,
+            avatar: item.avatar,
+            status: item.status,
+            x: 6.8 + sway,
+            y: 9.2 - sway * 0.4,
+            z: hop,
+            pose: "dog_play",
+            facing: 3,
+            t,
+            motion,
+          };
+          standingActors.push({
+            depth: spec.x + spec.y + 0.5,
+            draw: () => drawCharacter(ctx, f, spec),
+          });
+          allTags.push(spec);
+          continue;
+        }
+
+        if (item.location.kind === "goalkeeper") {
+          const spec: CharacterRenderSpec = {
+            id: item.externalAgentId,
+            name: item.name,
+            avatar: item.avatar,
+            status: item.status,
+            x: GOALKEEPER_BASE_POS.x - 0.5,
+            y: GOALKEEPER_BASE_POS.y + soccerAnim.goalieOffsetY - 0.5,
+            z: soccerAnim.goalieJumpZ,
+            pose: "goalkeeper",
+            facing: 0,
+            goalieDiving: soccerAnim.goalieDiving,
+            t,
+            motion,
+          };
+          standingActors.push({
+            depth: spec.x + spec.y + 0.5,
+            draw: () => drawCharacter(ctx, f, spec),
+          });
+          allTags.push(spec);
+          continue;
+        }
+
         const spec: CharacterRenderSpec = {
           id: item.externalAgentId,
           name: item.name,
@@ -172,7 +224,7 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
           y: MESSI_STRIKE_POS.y - 0.5,
           z: 0,
           pose: "kick",
-          facing: 1,
+          facing: 2,
           kickWindup: soccerAnim.windup,
           kicking: soccerAnim.kicking,
           t,
@@ -187,7 +239,7 @@ export function AgentRoom({ agents = [] }: { agents?: AgentPresenceItem[] }) {
 
       if (showSoccerCorner) {
         standingActors.push({
-          depth: (GOAL_POS.x0 + GOAL_POS.x1) / 2 + GOAL_POS.yFront - 0.5,
+          depth: GOAL_POS.xBack + GOAL_POS.y0,
           draw: () => drawSoccerGoal(ctx, f, soccerAnim),
         });
         standingActors.push({

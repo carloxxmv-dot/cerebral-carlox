@@ -3,6 +3,8 @@ import type { RoomState } from "./types";
 
 export type PlacementLocation =
   | { kind: "soccer" }
+  | { kind: "goalkeeper" }
+  | { kind: "dog_play" }
   | { kind: "desk"; pieceId: string; x: number; y: number; z: number }
   | { kind: "sofa"; pieceId: string; x: number; y: number; z: number; facing: 0 | 1 | 2 | 3 }
   | { kind: "kitchen"; pieceId: string; x: number; y: number; z: number; facing: 0 | 1 | 2 | 3 };
@@ -38,7 +40,8 @@ const KITCHEN_SLOTS: Array<{ x: number; y: number; z: number; facing: 0 | 1 | 2 
 function preferredDeskIndex(avatar: ResolvedAvatar, fallbackIdx: number): number {
   if (avatar === "apache") return 0;
   if (avatar === "carmelo") return 1;
-  if (avatar === "messi") return 2;
+  if (avatar === "virgil") return 2;
+  if (avatar === "messi") return 3;
   return fallbackIdx % DESK_SLOTS.length;
 }
 
@@ -46,35 +49,69 @@ export function placeRoomAgents(agents: AgentPresenceItem[]): {
   placed: PlacedAgent[];
   showSoccerCorner: boolean;
   messiWorking: boolean;
+  hasGoalkeeper: boolean;
 } {
   const visible = agents.filter((a) => a.visibleInRoom);
   const usedDesks = new Set<string>();
   let sofaCursor = 0;
   let kitchenCursor = 0;
 
+  const showSoccerCorner = visible.some((a) => a.resolvedAvatar === "messi");
+  const messiWorking = visible.some(
+    (a) => a.resolvedAvatar === "messi" && a.effectiveStatus === "trabajando",
+  );
+
+  const goalkeeperCandidate = messiWorking
+    ? visible.find(
+        (a) => a.resolvedAvatar !== "messi" && a.effectiveStatus === "sin_encargo",
+      )
+    : undefined;
+  const goalkeeperId = goalkeeperCandidate?.externalAgentId ?? null;
+
   const placed: PlacedAgent[] = [];
-  let showSoccerCorner = false;
-  let messiWorking = false;
 
   for (let i = 0; i < visible.length; i++) {
     const agent = visible[i];
     const avatar = agent.resolvedAvatar;
     const status = agent.effectiveStatus;
 
-    if (avatar === "messi") {
-      showSoccerCorner = true;
-      if (status === "trabajando") {
-        messiWorking = true;
-        placed.push({
-          externalAgentId: agent.externalAgentId,
-          name: agent.name,
-          avatar,
-          status,
-          activityLabel: agent.activityLabel || "Chutando a portería",
-          location: { kind: "soccer" },
-        });
-        continue;
-      }
+    if (avatar === "messi" && status === "trabajando") {
+      placed.push({
+        externalAgentId: agent.externalAgentId,
+        name: agent.name,
+        avatar,
+        status,
+        activityLabel: agent.activityLabel || "Tirando penaltis",
+        location: { kind: "soccer" },
+      });
+      continue;
+    }
+
+    if (avatar === "apache" && status === "trabajando") {
+      placed.push({
+        externalAgentId: agent.externalAgentId,
+        name: agent.name,
+        avatar,
+        status,
+        activityLabel: agent.activityLabel || "Jugando con su peluche",
+        location: { kind: "dog_play" },
+      });
+      continue;
+    }
+
+    if (goalkeeperId && agent.externalAgentId === goalkeeperId) {
+      placed.push({
+        externalAgentId: agent.externalAgentId,
+        name: agent.name,
+        avatar,
+        status,
+        activityLabel:
+          agent.activityLabel && agent.activityLabel !== "Libre"
+            ? agent.activityLabel
+            : "Parando penaltis a Messi",
+        location: { kind: "goalkeeper" },
+      });
+      continue;
     }
 
     if (
@@ -147,5 +184,10 @@ export function placeRoomAgents(agents: AgentPresenceItem[]): {
     }
   }
 
-  return { placed, showSoccerCorner, messiWorking };
+  return {
+    placed,
+    showSoccerCorner,
+    messiWorking,
+    hasGoalkeeper: goalkeeperId !== null,
+  };
 }

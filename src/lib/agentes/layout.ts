@@ -255,7 +255,6 @@ export const EMPTY_ROOM: RoomLayout = {
     { id: "desk3", type: "desk", x: 10, y: 6, variant: 0 },
     { id: "desk4", type: "desk", x: 13, y: 6, variant: 0 },
     { id: "plant2", type: "plant", x: 15, y: 0, variant: 1 },
-    { id: "plant3", type: "plant", x: 0, y: 10, variant: 1 },
     { id: "lamp", type: "floor-lamp", x: 9, y: 0, variant: 0 },
     { id: "table", type: "coffee-table", x: 6, y: 3, variant: 0 },
   ],

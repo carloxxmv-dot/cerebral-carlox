@@ -29,10 +29,11 @@ function makeAgent(
   };
 }
 
-test("resolveAvatar detects Messi, Apache, and Carmelo automatically", () => {
+test("resolveAvatar detects Messi, Apache, Carmelo, and Virgil automatically", () => {
   assert.equal(resolveAvatar("Messi", "auto"), "messi");
   assert.equal(resolveAvatar("Apache", "auto"), "apache");
   assert.equal(resolveAvatar("Carmelo", "auto"), "carmelo");
+  assert.equal(resolveAvatar("Virgil", "auto"), "virgil");
   assert.equal(resolveAvatar("Otro agente", "auto"), "classic");
   assert.equal(resolveAvatar("Messi", "carmelo"), "carmelo");
 });
@@ -76,7 +77,7 @@ test("parseSyncPayload validates and deduplicates incoming agent payloads", () =
   assert.throws(() => parseSyncPayload({ agents: [{ name: "Sin ID" }] }));
 });
 
-test("placeRoomAgents places Messi on soccer pitch when working and in kitchen when idle", () => {
+test("placeRoomAgents places Messi on soccer, Apache playing with toy, Carmelo at desk, and an idle agent as goalkeeper", () => {
   const workingSet = placeRoomAgents([
     makeAgent({
       externalAgentId: "m",
@@ -89,18 +90,31 @@ test("placeRoomAgents places Messi on soccer pitch when working and in kitchen w
       effectiveStatus: "trabajando",
     }),
     makeAgent({
-      externalAgentId: "c",
+      externalAgentId: "ca",
       name: "Carmelo",
+      effectiveStatus: "trabajando",
+    }),
+    makeAgent({
+      externalAgentId: "c",
+      name: "Otro libre",
+      effectiveStatus: "sin_encargo",
+    }),
+    makeAgent({
+      externalAgentId: "v",
+      name: "Virgil",
       effectiveStatus: "sin_encargo",
     }),
   ]);
 
   assert.equal(workingSet.showSoccerCorner, true);
   assert.equal(workingSet.messiWorking, true);
+  assert.equal(workingSet.hasGoalkeeper, true);
   assert.equal(workingSet.placed[0].location.kind, "soccer");
-  assert.equal(workingSet.placed[1].location.kind, "desk");
-  assert.equal(workingSet.placed[1].location.pieceId, "desk1");
-  assert.equal(workingSet.placed[2].location.kind, "sofa");
+  assert.equal(workingSet.placed[1].location.kind, "dog_play");
+  assert.equal(workingSet.placed[2].location.kind, "desk");
+  assert.equal(workingSet.placed[2].location.pieceId, "desk2");
+  assert.equal(workingSet.placed[3].location.kind, "goalkeeper");
+  assert.equal(workingSet.placed[4].location.kind, "sofa");
 
   const idleMessi = placeRoomAgents([
     makeAgent({
@@ -118,6 +132,7 @@ test("placeRoomAgents places Messi on soccer pitch when working and in kitchen w
 
   assert.equal(idleMessi.showSoccerCorner, true);
   assert.equal(idleMessi.messiWorking, false);
+  assert.equal(idleMessi.hasGoalkeeper, false);
   assert.equal(idleMessi.placed.length, 1);
   assert.equal(idleMessi.placed[0].location.kind, "kitchen");
 });

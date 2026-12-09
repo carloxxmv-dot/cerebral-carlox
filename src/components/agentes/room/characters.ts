@@ -10,22 +10,26 @@ export interface CharacterRenderSpec {
   x: number;
   y: number;
   z: number;
-  pose: "sit" | "stand" | "kick";
+  pose: "sit" | "stand" | "kick" | "goalkeeper" | "dog_play";
   facing: 0 | 1 | 2 | 3;
   kickWindup?: number;
   kicking?: boolean;
+  goalieDiving?: boolean;
   t: number;
   motion: boolean;
 }
 
 const SKIN = "#F0BA8E";
 const SKIN_D = "#D4966A";
+const VIRGIL_SKIN = "#9C623E";
+const VIRGIL_SKIN_D = "#78482B";
 
-function drawShadow(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number, z: number) {
-  if (z > 2) return;
+function drawShadow(ctx: CanvasRenderingContext2D, f: Frame, x: number, y: number, z: number, avatar: ResolvedAvatar) {
+  if (z > 10) return;
   const [sx, sy] = P(f, x, y, 0);
-  ctx.globalAlpha = 0.22;
-  px(ctx, sx - 5, sy - 1, 11, 3, "#000000");
+  const w = avatar === "messi" ? 13 : 15;
+  ctx.globalAlpha = Math.max(0.1, 0.24 - z * 0.015);
+  px(ctx, sx - Math.floor(w / 2), sy - 1, w, 4, "#000000");
   ctx.globalAlpha = 1;
 }
 
@@ -84,9 +88,12 @@ function drawHumanBody(
   const { avatar, pose, status, t, motion } = spec;
   const working = status === "trabajando";
   const sitting = pose === "sit";
+  const isKeeper = pose === "goalkeeper";
+  const isDogPlay = pose === "dog_play";
   const breath = motion && !sitting && Math.sin(t * 2.2 + spec.x) > 0.5 ? 1 : 0;
-  const typing = sitting && working && motion ? Math.floor(t * 9) % 2 : 0;
-  const compact = avatar === "messi" ? 2 : 0;
+  const typing = sitting && working && motion && avatar !== "carmelo" ? Math.floor(t * 9) % 2 : 0;
+  const keeperBounce = isKeeper && motion ? Math.round(Math.abs(Math.sin(t * 5.2))) : 0;
+  const playShake = isDogPlay && motion ? Math.round(Math.sin(t * 11)) : 0;
 
   let shirt = "#2F6BFF";
   let shirtShade = "#1D4ED8";
@@ -116,10 +123,17 @@ function drawHumanBody(
     pants = "#635E57";
     shoes = "#5A3620";
     shoeHi = "#8C5835";
+  } else if (avatar === "virgil") {
+    shirt = "#212430";
+    shirtShade = "#14161F";
+    collar = "#FF6A1A";
+    pants = "#C4AF8C";
+    shoes = "#F8FAFC";
+    shoeHi = "#FF6A1A";
   }
 
-  const legY = by - (sitting ? 6 : 8) + compact;
-  const torsoY = legY - (8 - Math.floor(compact / 2)) - breath;
+  const legY = by - (sitting ? 6 : 8) - keeperBounce;
+  const torsoY = legY - 8 - breath;
   const headY = torsoY - 10;
 
   if (sitting) {
@@ -128,25 +142,56 @@ function drawHumanBody(
     px(ctx, bx + 1, legY + 1, 3, 3, shade(pants, -0.15));
     px(ctx, bx - 4, legY + 4, 3, 2, shoes);
     px(ctx, bx + 1, legY + 4, 3, 2, shoes);
-  } else {
-    const kickOffset = spec.kicking ? 3 : spec.kickWindup ? -Math.round(spec.kickWindup * 2) : 0;
-    px(ctx, bx - 4, legY, 3, 7 - compact, OUTLINE);
-    px(ctx, bx + 1 + kickOffset, legY - (spec.kicking ? 1 : 0), 3, 7 - compact, OUTLINE);
-    px(ctx, bx - 3, legY, 2, 5 - compact, pants);
-    px(ctx, bx + 1 + kickOffset, legY - (spec.kicking ? 1 : 0), 2, 5 - compact, shade(pants, -0.15));
-
-    px(ctx, bx - 4, by - 3, 4, 3, OUTLINE);
-    px(ctx, bx - 3, by - 2, 3, 2, shoes);
-    px(ctx, bx - 3, by - 2, 2, 1, shoeHi);
-
-    const rx = bx + kickOffset;
-    const ry = by - 3 - (spec.kicking ? 2 : 0);
-    px(ctx, rx, ry, 4, 3, OUTLINE);
-    px(ctx, rx + 1, ry + 1, 3, 2, shoes);
-    px(ctx, rx + 1, ry + 1, 2, 1, shoeHi);
-    if (avatar === "messi" && motion && working && Math.floor(t * 6) % 2 === 0) {
-      px(ctx, rx + 3, ry, 1, 1, "#FFFFFF");
+    if (avatar === "virgil") {
+      px(ctx, bx - 4, legY + 5, 3, 1, shoeHi);
+      px(ctx, bx + 1, legY + 5, 3, 1, shoeHi);
     }
+  } else if (isDogPlay) {
+    const stride = motion ? Math.round(Math.sin(t * 9)) : 0;
+    px(ctx, bx - 4 + stride, legY, 3, 7, OUTLINE);
+    px(ctx, bx + 1 - stride, legY, 3, 7, OUTLINE);
+    px(ctx, bx - 3 + stride, legY, 2, 5, pants);
+    px(ctx, bx + 1 - stride, legY, 2, 5, shade(pants, -0.15));
+    px(ctx, bx - 4 + stride, by - 3 - Math.max(0, stride), 4, 3, OUTLINE);
+    px(ctx, bx - 3 + stride, by - 2 - Math.max(0, stride), 3, 2, shoes);
+    px(ctx, bx + 1 - stride, by - 3 - Math.max(0, -stride), 4, 3, OUTLINE);
+    px(ctx, bx + 2 - stride, by - 2 - Math.max(0, -stride), 3, 2, shoes);
+  } else if (isKeeper) {
+    const spread = spec.goalieDiving ? 2 : 1;
+    px(ctx, bx - 5 - spread, legY, 3, 7, OUTLINE);
+    px(ctx, bx + 2 + spread, legY, 3, 7, OUTLINE);
+    px(ctx, bx - 4 - spread, legY, 2, 5, pants);
+    px(ctx, bx + 2 + spread, legY, 2, 5, shade(pants, -0.15));
+    px(ctx, bx - 5 - spread, by - 3 - keeperBounce, 4, 3, OUTLINE);
+    px(ctx, bx - 4 - spread, by - 2 - keeperBounce, 3, 2, shoes);
+    px(ctx, bx + 1 + spread, by - 3 - keeperBounce, 4, 3, OUTLINE);
+    px(ctx, bx + 2 + spread, by - 2 - keeperBounce, 3, 2, shoes);
+  } else {
+    const kickOffset = spec.kicking ? -3 : spec.kickWindup ? Math.round(spec.kickWindup * 2) : 0;
+    const lx = bx - 4 + kickOffset;
+    const ly = by - 3 - (spec.kicking ? 2 : 0);
+
+    px(ctx, bx - 4 + kickOffset, legY - (spec.kicking ? 1 : 0), 3, 7, OUTLINE);
+    px(ctx, bx + 1, legY, 3, 7, OUTLINE);
+    px(ctx, bx - 3 + kickOffset, legY - (spec.kicking ? 1 : 0), 2, 5, pants);
+    px(ctx, bx + 1, legY, 2, 5, shade(pants, -0.15));
+
+    px(ctx, lx, ly, 4, 3, OUTLINE);
+    px(ctx, lx + 1, ly + 1, 3, 2, shoes);
+    px(ctx, lx + 1, ly + 1, 2, 1, shoeHi);
+
+    px(ctx, bx, by - 3, 4, 3, OUTLINE);
+    px(ctx, bx + 1, by - 2, 3, 2, shoes);
+    px(ctx, bx + 1, by - 2, 2, 1, shoeHi);
+
+    if (avatar === "messi" && motion && working && Math.floor(t * 6) % 2 === 0) {
+      px(ctx, lx, ly, 1, 1, "#FFFFFF");
+    }
+  }
+
+  if (avatar === "virgil") {
+    px(ctx, bx - 5, torsoY - 3, 11, 4, OUTLINE);
+    px(ctx, bx - 4, torsoY - 2, 9, 3, shirtShade);
   }
 
   px(ctx, bx - 5, torsoY - 1, 11, 9, OUTLINE);
@@ -166,27 +211,67 @@ function drawHumanBody(
   } else if (avatar === "apache") {
     px(ctx, bx - 1, torsoY, 3, 2, collar);
     px(ctx, bx - 1, torsoY + 2, 1, 4, "#1F352B");
+  } else if (avatar === "virgil") {
+    px(ctx, bx - 2, torsoY, 5, 1, "#E2E8F0");
+    px(ctx, bx - 2, torsoY + 1, 1, 2, "#F8FAFC");
+    px(ctx, bx + 2, torsoY + 1, 1, 2, "#F8FAFC");
+    px(ctx, bx - 3, torsoY + 3, 7, 2, collar);
+    px(ctx, bx - 1, torsoY + 3, 3, 1, "#B8F23A");
+    px(ctx, bx - 4, torsoY + 6, 9, 1, "#35394A");
   }
 
-  const armY = torsoY + 1 - typing;
-  px(ctx, bx - 6, armY, 2, 5, OUTLINE);
-  px(ctx, bx + 5, armY + typing, 2, 5, OUTLINE);
-  px(ctx, bx - 5, armY + 1, 1, 3, shirt);
-  px(ctx, bx + 5, armY + 1 + typing, 1, 3, shirtShade);
-  px(ctx, bx - 5, armY + 4, 1, 1, SKIN);
-  px(ctx, bx + 5, armY + 4 + typing, 1, 1, SKIN_D);
+  const handCol = avatar === "virgil" ? VIRGIL_SKIN : SKIN;
+  const handShade = avatar === "virgil" ? VIRGIL_SKIN_D : SKIN_D;
+
+  if (isKeeper) {
+    const reach = spec.goalieDiving ? 3 : 1;
+    px(ctx, bx - 8, torsoY - reach, 3, 4, OUTLINE);
+    px(ctx, bx + 6, torsoY - reach, 3, 4, OUTLINE);
+    px(ctx, bx - 7, torsoY - reach + 1, 2, 2, shirt);
+    px(ctx, bx + 6, torsoY - reach + 1, 2, 2, shirtShade);
+    px(ctx, bx - 8, torsoY - reach - 1, 3, 2, "#F8FAFC");
+    px(ctx, bx + 6, torsoY - reach - 1, 3, 2, "#F8FAFC");
+    px(ctx, bx - 7, torsoY - reach + 1, 2, 1, "#3ECF8E");
+    px(ctx, bx + 6, torsoY - reach + 1, 2, 1, "#3ECF8E");
+  } else if (isDogPlay) {
+    const armBob = motion ? Math.round(Math.cos(t * 11)) : 0;
+    px(ctx, bx - 6, torsoY - 1 + armBob, 2, 5, OUTLINE);
+    px(ctx, bx + 5, torsoY - 1 - armBob, 2, 5, OUTLINE);
+    px(ctx, bx - 5, torsoY + armBob, 1, 3, shirt);
+    px(ctx, bx + 5, torsoY - armBob, 1, 3, shirtShade);
+    px(ctx, bx - 5, torsoY + 3 + armBob, 1, 1, handCol);
+    px(ctx, bx + 5, torsoY + 3 - armBob, 1, 1, handShade);
+  } else {
+    const armY = torsoY + 1 - typing;
+    px(ctx, bx - 6, armY, 2, 5, OUTLINE);
+    px(ctx, bx + 5, armY + typing, 2, 5, OUTLINE);
+    px(ctx, bx - 5, armY + 1, 1, 3, shirt);
+    px(ctx, bx + 5, armY + 1 + typing, 1, 3, shirtShade);
+    px(ctx, bx - 5, armY + 4, 1, 1, handCol);
+    px(ctx, bx + 5, armY + 4 + typing, 1, 1, handShade);
+  }
 
   if (avatar === "apache") {
-    drawApacheDogHead(ctx, bx, headY);
+    drawApacheDogHead(ctx, bx + playShake, headY, isDogPlay, t, motion);
   } else if (avatar === "carmelo") {
-    drawCarmeloHead(ctx, bx, headY, motion && Math.floor(t * 2) % 9 === 0);
+    drawCarmeloHead(
+      ctx,
+      bx,
+      headY,
+      motion && Math.floor(t * 2) % 9 === 0,
+      sitting || working,
+      t,
+      motion,
+    );
   } else if (avatar === "messi") {
     drawMessiHead(ctx, bx, headY);
+  } else if (avatar === "virgil") {
+    drawVirgilHead(ctx, bx, headY);
   } else {
     drawClassicHead(ctx, bx, headY);
   }
 
-  drawStatusIndicator(ctx, bx, headY, status, t, motion);
+  drawStatusIndicator(ctx, bx, avatar === "virgil" ? headY - 4 : headY, status, t, motion);
 }
 
 function drawMessiHead(ctx: CanvasRenderingContext2D, bx: number, headY: number) {
@@ -202,32 +287,95 @@ function drawMessiHead(ctx: CanvasRenderingContext2D, bx: number, headY: number)
   px(ctx, bx - 1, headY + 7, 3, 1, "#D88966");
 }
 
-function drawApacheDogHead(ctx: CanvasRenderingContext2D, bx: number, headY: number) {
-  const FUR = "#C9894A";
-  const FUR_L = "#E5AC6E";
-  const FUR_D = "#8F5A2A";
-  const DARK_EAR = "#241D1B";
+function drawVirgilHead(ctx: CanvasRenderingContext2D, bx: number, headY: number) {
+  const AFRO = "#16131E";
+  const AFRO_M = "#2A2438";
+  const AFRO_H = "#3D3550";
 
-  px(ctx, bx - 5, headY - 4, 3, 4, OUTLINE);
-  px(ctx, bx + 3, headY - 4, 3, 4, OUTLINE);
-  px(ctx, bx - 4, headY - 3, 2, 3, DARK_EAR);
-  px(ctx, bx + 3, headY - 3, 2, 3, DARK_EAR);
-  px(ctx, bx - 4, headY - 2, 1, 2, FUR_L);
+  px(ctx, bx - 6, headY - 6, 13, 3, OUTLINE);
+  px(ctx, bx - 7, headY - 4, 15, 7, OUTLINE);
+  px(ctx, bx - 5, headY - 5, 11, 5, AFRO);
+  px(ctx, bx - 6, headY - 3, 13, 5, AFRO);
+  px(ctx, bx - 4, headY - 4, 3, 2, AFRO_M);
+  px(ctx, bx + 1, headY - 4, 3, 2, AFRO_M);
+  px(ctx, bx - 2, headY - 5, 3, 1, AFRO_H);
+  px(ctx, bx - 5, headY - 2, 2, 2, AFRO_M);
+  px(ctx, bx + 4, headY - 2, 2, 2, AFRO_H);
+
+  px(ctx, bx - 5, headY + 1, 11, 9, OUTLINE);
+  px(ctx, bx - 4, headY + 1, 9, 8, VIRGIL_SKIN);
+  px(ctx, bx + 3, headY + 2, 2, 6, VIRGIL_SKIN_D);
+  px(ctx, bx - 5, headY + 1, 1, 4, AFRO);
+  px(ctx, bx + 4, headY + 1, 1, 4, AFRO);
+
+  px(ctx, bx - 3, headY + 2, 2, 1, "#16131E");
+  px(ctx, bx + 1, headY + 2, 2, 1, "#16131E");
+  px(ctx, bx - 2, headY + 3, 1, 2, OUTLINE);
+  px(ctx, bx + 1, headY + 3, 1, 2, OUTLINE);
+  px(ctx, bx - 2, headY + 3, 1, 1, "#FFFFFF");
+  px(ctx, bx + 1, headY + 3, 1, 1, "#FFFFFF");
+
+  px(ctx, bx - 1, headY + 7, 3, 1, "#1E1824");
+  px(ctx, bx, headY + 6, 1, 1, "#70422B");
+  px(ctx, bx - 5, headY + 5, 1, 1, "#F5C518");
+}
+
+function drawApacheDogHead(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  headY: number,
+  playingWithPlush = false,
+  t = 0,
+  motion = false,
+) {
+  const WHITE_FUR = "#F7F5F0";
+  const WHITE_FUR_D = "#DCD7CC";
+  const BLACK_MASK = "#1E1A1B";
+  const TAN = "#D68942";
+
+  px(ctx, bx - 6, headY - 2, 3, 5, OUTLINE);
+  px(ctx, bx + 4, headY - 2, 3, 5, OUTLINE);
+  px(ctx, bx - 5, headY - 1, 2, 4, BLACK_MASK);
+  px(ctx, bx + 4, headY - 1, 2, 4, BLACK_MASK);
 
   px(ctx, bx - 5, headY - 1, 11, 11, OUTLINE);
-  px(ctx, bx - 4, headY, 9, 9, FUR);
-  px(ctx, bx - 2, headY + 1, 5, 3, DARK_EAR);
-  px(ctx, bx - 3, headY + 4, 7, 4, FUR_L);
-  px(ctx, bx + 3, headY + 2, 2, 6, FUR_D);
+  px(ctx, bx - 4, headY, 9, 9, WHITE_FUR);
+  px(ctx, bx + 3, headY + 2, 2, 6, WHITE_FUR_D);
+
+  px(ctx, bx - 4, headY, 4, 5, BLACK_MASK);
+  px(ctx, bx + 1, headY, 4, 5, BLACK_MASK);
+  px(ctx, bx, headY + 1, 1, 4, WHITE_FUR);
+
+  px(ctx, bx - 3, headY + 1, 2, 1, TAN);
+  px(ctx, bx + 2, headY + 1, 2, 1, TAN);
+  px(ctx, bx - 4, headY + 5, 2, 1, TAN);
+  px(ctx, bx + 3, headY + 5, 2, 1, TAN);
 
   px(ctx, bx - 2, headY + 3, 1, 2, OUTLINE);
   px(ctx, bx + 1, headY + 3, 1, 2, OUTLINE);
   px(ctx, bx - 2, headY + 3, 1, 1, "#FFFFFF");
   px(ctx, bx + 1, headY + 3, 1, 1, "#FFFFFF");
 
-  px(ctx, bx - 2, headY + 5, 4, 2, "#120F0E");
-  px(ctx, bx - 1, headY + 5, 1, 1, "#4A4240");
-  px(ctx, bx - 1, headY + 7, 2, 1, "#E86B78");
+  px(ctx, bx - 3, headY + 5, 7, 4, WHITE_FUR);
+  px(ctx, bx - 1, headY + 5, 3, 2, "#120F0E");
+  px(ctx, bx, headY + 5, 1, 1, "#524946");
+
+  if (playingWithPlush) {
+    const wiggle = motion ? Math.round(Math.sin(t * 14)) : 0;
+    const py = headY + 7 + wiggle;
+    px(ctx, bx - 7, py - 1, 6, 5, OUTLINE);
+    px(ctx, bx - 6, py, 4, 3, "#F59E0B");
+    px(ctx, bx - 7, py - 2, 2, 2, "#FBBF24");
+    px(ctx, bx - 4, py - 2, 2, 2, "#FBBF24");
+    px(ctx, bx - 5, py + 1, 1, 1, "#18181B");
+    px(ctx, bx - 3, py + 1, 2, 1, "#FEF3C7");
+    if (motion && Math.floor(t * 8) % 2 === 0) {
+      px(ctx, bx - 9, py - 1, 1, 1, "#FFFFFF");
+      px(ctx, bx - 8, py + 3, 1, 1, "#FFE135");
+    }
+  } else {
+    px(ctx, bx, headY + 7, 2, 1, "#E86B78");
+  }
 }
 
 function drawCarmeloHead(
@@ -235,6 +383,9 @@ function drawCarmeloHead(
   bx: number,
   headY: number,
   glint: boolean,
+  smokingCigar = false,
+  t = 0,
+  motion = false,
 ) {
   const HAIR = "#E4E7ED";
   const HAIR_D = "#B4BAC6";
@@ -258,6 +409,26 @@ function drawCarmeloHead(
 
   px(ctx, bx - 2, headY + 7, 5, 1, HAIR);
   px(ctx, bx - 1, headY + 8, 3, 1, HAIR_D);
+
+  if (smokingCigar) {
+    const puff = motion && Math.sin(t * 2.4) > 0.35;
+    px(ctx, bx + 1, headY + 7, 5, 2, OUTLINE);
+    px(ctx, bx + 1, headY + 7, 4, 1, "#6E3B1F");
+    px(ctx, bx + 2, headY + 7, 1, 1, "#E8C24A");
+    px(ctx, bx + 5, headY + 7, 1, 1, puff ? "#FFE135" : "#FF6A1A");
+
+    if (motion) {
+      const drift = Math.floor(t * 2.5) % 8;
+      const sx = bx + 6 + Math.round(Math.sin(t * 2 + drift) * 1);
+      const sy = headY + 5 - drift;
+      px(ctx, sx, sy, 2, 1, "rgba(235,240,248,0.65)");
+      px(ctx, sx + 1, sy - 3, 2, 1, "rgba(235,240,248,0.42)");
+      px(ctx, sx, sy - 6, 1, 1, "rgba(235,240,248,0.24)");
+    } else {
+      px(ctx, bx + 6, headY + 4, 2, 1, "rgba(235,240,248,0.55)");
+      px(ctx, bx + 7, headY + 1, 1, 1, "rgba(235,240,248,0.35)");
+    }
+  }
 }
 
 function drawClassicHead(ctx: CanvasRenderingContext2D, bx: number, headY: number) {
@@ -273,11 +444,18 @@ export function drawCharacter(
   f: Frame,
   spec: CharacterRenderSpec,
 ) {
-  drawShadow(ctx, f, spec.x + 0.5, spec.y + 0.5, spec.z);
+  drawShadow(ctx, f, spec.x + 0.5, spec.y + 0.5, spec.z, spec.avatar);
   const [sx, sy] = P(f, spec.x + 0.5, spec.y + 0.5, spec.z);
   const bx = Math.round(sx);
   const by = Math.round(sy);
-  drawHumanBody(ctx, bx, by, spec);
+  const scale = spec.avatar === "messi" ? 1.18 : 1.38;
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.translate(bx, by);
+  ctx.scale(scale, scale);
+  drawHumanBody(ctx, 0, 0, spec);
+  ctx.restore();
 }
 
 export function drawNameTag(
@@ -285,7 +463,15 @@ export function drawNameTag(
   f: Frame,
   spec: CharacterRenderSpec,
 ) {
-  const [sx, sy] = P(f, spec.x + 0.5, spec.y + 0.5, spec.z + (spec.avatar === "messi" ? 31 : 34));
+  const heightZ =
+    spec.avatar === "messi"
+      ? 40
+      : spec.avatar === "virgil"
+        ? 49
+        : spec.avatar === "apache"
+          ? 47
+          : 45;
+  const [sx, sy] = P(f, spec.x + 0.5, spec.y + 0.5, spec.z + heightZ);
   const label = spec.name;
   ctx.save();
   ctx.font = "600 9px ui-sans-serif, system-ui, -apple-system, sans-serif";
