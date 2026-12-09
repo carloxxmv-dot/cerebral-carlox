@@ -40,6 +40,7 @@
     "@tiptap/pm": "^2.11.5",
     "@tiptap/react": "^2.11.5",
     "@tiptap/starter-kit": "^2.11.5",
+    "@vercel/blob": "^2.9.0",
     "dompurify": "3.5.1",
     "framer-motion": "^12.40.0",
     "geist": "1.7.2",
@@ -73,7 +74,8 @@
     "nanoid@3.3.3": "3.3.20",
     "nanoid@4.0.2": "5.1.16",
     "katex": "0.19.1",
-    "postcss": "$postcss"
+    "postcss": "$postcss",
+    "zod": "4.6.7"
   },
   "engines": {
     "node": ">=22.13.0"

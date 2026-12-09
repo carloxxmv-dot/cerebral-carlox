@@ -21,6 +21,7 @@ import {
   Settings,
   Terminal,
   Globe,
+  BriefcaseBusiness,
   Menu,
   X,
   ChevronDown,
@@ -61,6 +62,7 @@ const standalone = [
   ["/documentos", "Documentos", FileText],
   ["/captura", "Captura", ScreenShare],
   ["/videos/youtube", "YouTube", Youtube],
+  ["/portfolio", "Portfolio", BriefcaseBusiness],
 ] as const;
 export default function Shell({ children }: { children: ReactNode }) {
   return (

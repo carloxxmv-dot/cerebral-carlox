@@ -8,6 +8,7 @@ import DocumentsPage from "@/components/workspace/documents";
 import BoardsPage from "@/components/workspace/boards";
 import CapturePage from "@/components/workspace/capture";
 import VideosPage from "@/components/workspace/videos";
+import PortfolioPage from "@/components/workspace/portfolio";
 import { StoriesBuilder } from "@/components/stories/builder";
 export default async function Page({
   params,
@@ -45,6 +46,8 @@ export default async function Page({
       return <CapturePage />;
     case "/videos/youtube":
       return <VideosPage />;
+    case "/portfolio":
+      return <PortfolioPage />;
     case "/ajustes":
       return <SettingsPage />;
     default:
