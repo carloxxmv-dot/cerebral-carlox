@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   "/legal",
   "/api/health",
   "/api/cron",
+  "/api/agentes/sync",
   "/api/social/instagram/data-deletion",
 ];
 

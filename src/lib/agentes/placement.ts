@@ -1,0 +1,151 @@
+import type { AgentPresenceItem, ResolvedAvatar } from "./presence";
+import type { RoomState } from "./types";
+
+export type PlacementLocation =
+  | { kind: "soccer" }
+  | { kind: "desk"; pieceId: string; x: number; y: number; z: number }
+  | { kind: "sofa"; pieceId: string; x: number; y: number; z: number; facing: 0 | 1 | 2 | 3 }
+  | { kind: "kitchen"; pieceId: string; x: number; y: number; z: number; facing: 0 | 1 | 2 | 3 };
+
+export interface PlacedAgent {
+  externalAgentId: string;
+  name: string;
+  avatar: ResolvedAvatar;
+  status: RoomState;
+  activityLabel: string;
+  location: PlacementLocation;
+}
+
+const DESK_SLOTS: Array<{ pieceId: string; x: number; y: number; z: number }> = [
+  { pieceId: "desk1", x: 10, y: 3, z: 11 },
+  { pieceId: "desk2", x: 13, y: 3, z: 11 },
+  { pieceId: "desk3", x: 10, y: 7, z: 11 },
+  { pieceId: "desk4", x: 13, y: 7, z: 11 },
+];
+
+const SOFA_SLOTS: Array<{ x: number; y: number; z: number; facing: 0 | 1 | 2 | 3 }> = [
+  { x: 5, y: 5, z: 12, facing: 3 },
+  { x: 6, y: 6, z: 12, facing: 3 },
+  { x: 7, y: 6, z: 12, facing: 3 },
+  { x: 8, y: 6, z: 12, facing: 3 },
+];
+
+const KITCHEN_SLOTS: Array<{ x: number; y: number; z: number; facing: 0 | 1 | 2 | 3 }> = [
+  { x: 1, y: 2, z: 0, facing: 0 },
+  { x: 1, y: 4, z: 0, facing: 2 },
+];
+
+function preferredDeskIndex(avatar: ResolvedAvatar, fallbackIdx: number): number {
+  if (avatar === "apache") return 0;
+  if (avatar === "carmelo") return 1;
+  if (avatar === "messi") return 2;
+  return fallbackIdx % DESK_SLOTS.length;
+}
+
+export function placeRoomAgents(agents: AgentPresenceItem[]): {
+  placed: PlacedAgent[];
+  showSoccerCorner: boolean;
+  messiWorking: boolean;
+} {
+  const visible = agents.filter((a) => a.visibleInRoom);
+  const usedDesks = new Set<string>();
+  let sofaCursor = 0;
+  let kitchenCursor = 0;
+
+  const placed: PlacedAgent[] = [];
+  let showSoccerCorner = false;
+  let messiWorking = false;
+
+  for (let i = 0; i < visible.length; i++) {
+    const agent = visible[i];
+    const avatar = agent.resolvedAvatar;
+    const status = agent.effectiveStatus;
+
+    if (avatar === "messi") {
+      showSoccerCorner = true;
+      if (status === "trabajando") {
+        messiWorking = true;
+        placed.push({
+          externalAgentId: agent.externalAgentId,
+          name: agent.name,
+          avatar,
+          status,
+          activityLabel: agent.activityLabel || "Chutando a portería",
+          location: { kind: "soccer" },
+        });
+        continue;
+      }
+    }
+
+    if (
+      status === "trabajando" ||
+      status === "espera" ||
+      status === "te_necesita" ||
+      status === "fallo"
+    ) {
+      const start = preferredDeskIndex(avatar, i);
+      let chosen = DESK_SLOTS[start];
+      for (let offset = 0; offset < DESK_SLOTS.length; offset++) {
+        const candidate = DESK_SLOTS[(start + offset) % DESK_SLOTS.length];
+        if (!usedDesks.has(candidate.pieceId)) {
+          chosen = candidate;
+          usedDesks.add(candidate.pieceId);
+          break;
+        }
+      }
+      placed.push({
+        externalAgentId: agent.externalAgentId,
+        name: agent.name,
+        avatar,
+        status,
+        activityLabel: agent.activityLabel,
+        location: {
+          kind: "desk",
+          pieceId: chosen.pieceId,
+          x: chosen.x,
+          y: chosen.y,
+          z: chosen.z,
+        },
+      });
+      continue;
+    }
+
+    if (avatar === "messi" && status === "sin_encargo" && kitchenCursor < KITCHEN_SLOTS.length) {
+      const spot = KITCHEN_SLOTS[kitchenCursor++];
+      placed.push({
+        externalAgentId: agent.externalAgentId,
+        name: agent.name,
+        avatar,
+        status,
+        activityLabel: agent.activityLabel || "Tomando café",
+        location: { kind: "kitchen", pieceId: "kitchen", ...spot },
+      });
+      continue;
+    }
+
+    if (sofaCursor < SOFA_SLOTS.length) {
+      const spot = SOFA_SLOTS[sofaCursor++];
+      placed.push({
+        externalAgentId: agent.externalAgentId,
+        name: agent.name,
+        avatar,
+        status,
+        activityLabel: agent.activityLabel,
+        location: { kind: "sofa", pieceId: "sofa", ...spot },
+      });
+    } else {
+      const spot = KITCHEN_SLOTS[kitchenCursor % KITCHEN_SLOTS.length];
+      kitchenCursor++;
+      placed.push({
+        externalAgentId: agent.externalAgentId,
+        name: agent.name,
+        avatar,
+        status,
+        activityLabel: agent.activityLabel,
+        location: { kind: "kitchen", pieceId: "kitchen", ...spot },
+      });
+    }
+  }
+
+  return { placed, showSoccerCorner, messiWorking };
+}

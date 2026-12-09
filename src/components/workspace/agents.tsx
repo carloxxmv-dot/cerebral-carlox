@@ -5,14 +5,23 @@ import { Plus, Trash2, Download, FilePenLine } from "lucide-react";
 import { Button, PageHeader, askConfirm } from "@/components/bc";
 import { download, updateWorkspace, useWorkspace } from "@/lib/local/store";
 import { uid, type Agent, type Skill } from "@/lib/local/model";
+import {
+  AVATAR_KINDS,
+  AVATAR_LABELS,
+  STATUS_LABELS,
+  type AgentAvatarKind,
+} from "@/lib/agentes/presence";
+import { useAgentPresence } from "@/lib/agentes/use-presence";
 import { DemoBadge, Empty, ErrorMessage, Field, Modal, Notice } from "./ui";
-import { EmptyRoom } from "./room";
+import { RoomLiveStatus } from "./room-panel";
 export default function AgentsPage({
   view,
 }: {
   view: "general" | "team" | "skills";
 }) {
   const w = useWorkspace(),
+    presence = useAgentPresence(),
+    [savingId, setSavingId] = useState(""),
     [agent, setAgent] = useState<Agent | null>(null),
     [skill, setSkill] = useState<Skill | null>(null),
     [error, setError] = useState("");
@@ -113,11 +122,7 @@ export default function AgentsPage({
       {view === "general" ? (
         <>
           <div className="cc-room-panel">
-            <EmptyRoom />
-            <div className="cc-between">
-              <span className="cc-badge">Sin agentes conectados</span>
-              <Link href="/agentes/equipo">Configurar equipo</Link>
-            </div>
+            <RoomLiveStatus agents={presence.agents} />
           </div>
           <div className="cc-split cc-section">
             <section className="cc-panel">
@@ -142,9 +147,111 @@ export default function AgentsPage({
         </>
       ) : (
         <>
+          {view === "team" && (
+            <section className="cc-panel mb-6">
+              <div className="cc-between">
+                <div>
+                  <h2>Agentes en vivo (OpenBot)</h2>
+                  <p className="cc-muted text-sm mt-1">
+                    Elige qué agentes aparecen en el salón animado y personaliza su aspecto.
+                  </p>
+                </div>
+                <span className="cc-badge">
+                  {presence.agents.filter((a) => a.visibleInRoom).length} visibles
+                </span>
+              </div>
+              {presence.error && <ErrorMessage text={presence.error} />}
+              {presence.migrationMissing ? (
+                <p className="cc-muted text-sm mt-4">
+                  Falta aplicar la migración de presencia en Supabase para guardar el estado en vivo.
+                </p>
+              ) : presence.loading ? (
+                <p className="cc-muted text-sm mt-4">Cargando estado en vivo...</p>
+              ) : !presence.agents.length ? (
+                <p className="cc-muted text-sm mt-4">
+                  Esperando la primera lectura del sincronizador local de tu Mac (0 créditos de IA).
+                </p>
+              ) : (
+                <div className="mt-4">
+                  {presence.agents.map((item) => {
+                    const busy = savingId === item.externalAgentId;
+                    return (
+                      <div className="cc-list-item" key={item.externalAgentId}>
+                        <div>
+                          <div className="cc-row">
+                            <h2>{item.name}</h2>
+                            <span className="cc-badge">
+                              {STATUS_LABELS[item.effectiveStatus]}
+                            </span>
+                            {item.activityLabel && (
+                              <span className="cc-muted text-sm">
+                                {item.activityLabel}
+                              </span>
+                            )}
+                          </div>
+                          {item.role && (
+                            <p className="cc-muted text-sm mt-1">{item.role}</p>
+                          )}
+                        </div>
+                        <div className="cc-actions">
+                          <select
+                            aria-label={`Aspecto de ${item.name}`}
+                            className="cc-input"
+                            disabled={busy}
+                            value={item.avatar}
+                            onChange={(e) => {
+                              const avatar = e.target.value as AgentAvatarKind;
+                              setSavingId(item.externalAgentId);
+                              void presence
+                                .updatePreference(item.externalAgentId, { avatar })
+                                .catch((err: unknown) =>
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : "No se pudo cambiar el aspecto.",
+                                  ),
+                                )
+                                .finally(() => setSavingId(""));
+                            }}
+                          >
+                            {AVATAR_KINDS.map((kind) => (
+                              <option key={kind} value={kind}>
+                                {AVATAR_LABELS[kind]}
+                              </option>
+                            ))}
+                          </select>
+                          <Button
+                            variant={item.visibleInRoom ? "primary" : "ghost"}
+                            disabled={busy}
+                            onClick={() => {
+                              setSavingId(item.externalAgentId);
+                              void presence
+                                .updatePreference(item.externalAgentId, {
+                                  visibleInRoom: !item.visibleInRoom,
+                                })
+                                .catch((err: unknown) =>
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : "No se pudo cambiar la visibilidad.",
+                                  ),
+                                )
+                                .finally(() => setSavingId(""));
+                            }}
+                          >
+                            {item.visibleInRoom ? "En el salón" : "Oculto"}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
           <Notice>
             {view === "team"
-              ? "Las fichas preparan tu equipo. Ningún agente ejecuta tareas hasta conectar un proveedor."
+              ? "Las fichas locales completan tu catálogo manual del equipo. Los agentes de OpenBot arriba se sincronizan en vivo desde tu Mac."
               : "Guarda tus procesos e instrucciones. Las skills no ejecutan procesos por sí solas."}
           </Notice>
           <div className="cc-panel">

@@ -6,10 +6,12 @@ import { Button, PageHeader } from "@/components/bc";
 import { useWorkspace } from "@/lib/local/store";
 import { type Post } from "@/lib/local/model";
 import { useBrandClock } from "./use-brand-clock";
-import { EmptyRoom } from "./room";
+import { RoomLiveStatus } from "./room-panel";
 import { PostComposer, STATUS } from "./social";
+import { useAgentPresence } from "@/lib/agentes/use-presence";
 export default function HomePage() {
   const w = useWorkspace(),
+    presence = useAgentPresence(),
     [newPost, setNewPost] = useState(false),
     [editing, setEditing] = useState<Post | null>(null);
   const clock = useBrandClock(
@@ -54,10 +56,7 @@ export default function HomePage() {
               Gestionar agentes <ArrowUpRight size={15} />
             </Link>
           </div>
-          <EmptyRoom />
-          <div className="cc-between text-sm">
-            <span className="cc-badge">Sin agentes conectados</span>
-          </div>
+          <RoomLiveStatus agents={presence.agents} actionHref="" />
         </section>
         <section className="cc-home-aside">
           <div className="cc-between">
