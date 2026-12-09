@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- vistas previas locales (blob:) y de otro dominio */
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { upload } from "@vercel/blob/client";
 import {
   ArrowDown,
@@ -414,7 +414,7 @@ export default function PortfolioPage() {
         onChange={(t) => { setTab(t); setSelected(0); }}
       />
 
-      <div className={cx("grid gap-5", listKey && "lg:grid-cols-[280px_minmax(0,1fr)]")}>
+      <div className={cx("grid gap-5", listKey && "lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)]")}>
         {listKey && (
           <Card padded={false} className="h-fit p-2">
             <ul className="grid gap-0.5">
@@ -482,15 +482,17 @@ function StatusBar({ status, dirty, siteUrl }: { status: Status; dirty: boolean;
 
 
 function FieldEditor({ def, value, onChange }: { def: FieldDef; value: unknown; onChange: (v: unknown) => void }) {
+  const id = useId();
   switch (def.type) {
     case "text":
-      return <Field label={def.label} hint={def.hint}><Input value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} /></Field>;
+      return <Field label={def.label} hint={def.hint} htmlFor={id}><Input id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} /></Field>;
     case "textarea":
-      return <Field label={def.label} hint={def.hint}><Textarea value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} /></Field>;
+      return <Field label={def.label} hint={def.hint} htmlFor={id}><Textarea id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} /></Field>;
     case "lines":
       return (
-        <Field label={def.label} hint={def.hint}>
+        <Field label={def.label} hint={def.hint} htmlFor={id}>
           <Textarea
+            id={id}
             className="min-h-[120px]"
             value={((value as string[]) ?? []).join("\n")}
             onChange={(e) => onChange(e.target.value.split("\n"))}
@@ -511,9 +513,10 @@ function FieldEditor({ def, value, onChange }: { def: FieldDef; value: unknown; 
 
 function TagsField({ def, value, onChange }: { def: FieldDef; value: string[]; onChange: (v: unknown) => void }) {
   const [text, setText] = useState(value.join(", "));
+  const id = useId();
   return (
-    <Field label={def.label} hint={def.hint}>
-      <Input value={text} onChange={(e) => { setText(e.target.value); onChange(e.target.value.split(",").map((s) => s.trim()).filter(Boolean)); }} />
+    <Field label={def.label} hint={def.hint} htmlFor={id}>
+      <Input id={id} value={text} onChange={(e) => { setText(e.target.value); onChange(e.target.value.split(",").map((s) => s.trim()).filter(Boolean)); }} />
     </Field>
   );
 }
