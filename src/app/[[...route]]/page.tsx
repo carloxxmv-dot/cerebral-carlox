@@ -10,6 +10,7 @@ import CapturePage from "@/components/workspace/capture";
 import VideosPage from "@/components/workspace/videos";
 import PortfolioPage from "@/components/workspace/portfolio";
 import { StoriesBuilder } from "@/components/stories/builder";
+import { ContentStudio } from "@/components/workspace/content-studio";
 export default async function Page({
   params,
 }: {
@@ -34,6 +35,8 @@ export default async function Page({
       return <SocialPage view="feed" />;
     case "/redes/stories":
       return <StoriesBuilder />;
+    case "/redes/studio":
+      return <ContentStudio />;
     case "/redes/tests":
       return <InsightsPage view="hooks" />;
     case "/redes/analitica":
